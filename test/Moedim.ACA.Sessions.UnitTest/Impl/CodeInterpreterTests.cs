@@ -39,11 +39,8 @@ public class CodeInterpreterTests
             Content = new StringContent(JsonSerializer.Serialize(expectedResult), Encoding.UTF8, "application/json")
         };
         _httpClientMock.Setup(x => x.SendAsync(
-            HttpMethod.Post,
-            "executions",
-            req.SessionId,
-            It.IsAny<CancellationToken>(),
-            It.IsAny<HttpContent>()))
+            It.Is<SessionsRequest>(r => r.Method == HttpMethod.Post && r.Path == "executions" && r.SessionId == req.SessionId),
+            It.IsAny<CancellationToken>()))
             .ReturnsAsync(response);
 
         var result = await _interpreter.ExecuteAsync(req, CancellationToken.None);
@@ -62,11 +59,8 @@ public class CodeInterpreterTests
             Content = new ByteArrayContent(fileBytes)
         };
         _httpClientMock.Setup(x => x.SendAsync(
-            HttpMethod.Get,
-            It.Is<string>(p => p.Contains("file.txt")),
-            req.SessionId,
-            It.IsAny<CancellationToken>(),
-            null))
+            It.Is<SessionsRequest>(r => r.Method == HttpMethod.Get && r.Path.Contains("file.txt") && r.SessionId == req.SessionId),
+            It.IsAny<CancellationToken>()))
             .ReturnsAsync(response);
 
         var result = await _interpreter.DownloadFileAsync(req, CancellationToken.None);
@@ -94,11 +88,8 @@ public class CodeInterpreterTests
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
         _httpClientMock.Setup(x => x.SendAsync(
-            HttpMethod.Get,
-            "files",
-            sessionId,
-            It.IsAny<CancellationToken>(),
-            null))
+            It.Is<SessionsRequest>(r => r.Method == HttpMethod.Get && r.Path == "files" && r.SessionId == sessionId),
+            It.IsAny<CancellationToken>()))
             .ReturnsAsync(response);
 
         var result = await _interpreter.ListFilesAsync(sessionId, CancellationToken.None);
@@ -127,11 +118,8 @@ public class CodeInterpreterTests
             Content = new StringContent(JsonSerializer.Serialize(metadata), Encoding.UTF8, "application/json")
         };
         _httpClientMock.Setup(x => x.SendAsync(
-            HttpMethod.Post,
-            "files",
-            req.SessionId,
-            It.IsAny<CancellationToken>(),
-            It.IsAny<MultipartFormDataContent>()))
+            It.Is<SessionsRequest>(r => r.Method == HttpMethod.Post && r.Path == "files" && r.SessionId == req.SessionId),
+            It.IsAny<CancellationToken>()))
             .ReturnsAsync(response);
 
         var result = await _interpreter.UploadFileAsync(req, CancellationToken.None);
