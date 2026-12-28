@@ -31,26 +31,24 @@ jobs:
       CommitsSinceVersionSource: ${{ steps.gitversion.outputs.CommitsSinceVersionSource }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # GitVersion needs full history
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: |
-            9.0.x
-            10.0.x
+          dotnet-version: "10.0.x"
 
       # https://github.com/GitTools/actions/blob/main/docs/examples/github/gitversion/setup.md#usage-examples
       - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@v3.2.1
+        uses: gittools/actions/gitversion/setup@v4.7.2
         with:
           versionSpec: '6.4.x'
 
       # https://github.com/GitTools/actions/blob/main/docs/examples/github/gitversion/execute/usage-examples.md
       - name: Use GitVersion
         id: gitversion
-        uses: gittools/actions/gitversion/execute@v3.2.1
+        uses: gittools/actions/gitversion/execute@v4.7.2
 
       - name: Display GitVersion outputs
         run: |
@@ -75,7 +73,7 @@ jobs:
         run: dotnet pack ${{ env.solution }} --configuration ${{ env.configuration }} --no-build --no-restore -p:Version=${{ steps.gitversion.outputs.semVer }} -o packages
 
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nuget-packages
           path: packages/*.nupkg
@@ -91,12 +89,12 @@ jobs:
       id-token: write # OIDC token for NuGet.org Trusted Publishing
     steps:
       - name: Download packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: nuget-packages
           path: packages
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
