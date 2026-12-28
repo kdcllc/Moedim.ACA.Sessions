@@ -4,9 +4,9 @@ name: "PR CI"
 
 # Controls when the workflow will run
 on:
-  # Triggers the workflow on push or pull request events but only for the master branch
+  # GitHub Flow: PRs from feature branches (feat/*, fix/*) into master
   pull_request:
-    branches: [master, dev]
+    branches: [master]
 
 env:
   configuration: Release

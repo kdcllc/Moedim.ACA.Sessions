@@ -464,6 +464,17 @@ catch (SessionsException ex)
 - `ListFilesAsync` and `ListSessionsAsync` stop with `InvalidOperationException` after 1000 pages, or when the service returns a `nextLink` to another host or one already followed.
 - `WaitForExecutionAsync` requires a poll interval greater than zero (or `null` for one second).
 
+## Development workflow
+
+This repository uses GitHub Flow with only `master` and short-lived feature branches.
+
+1. Branch from `master` as `feat/<name>` or `fix/<name>`.
+2. Open a PR into `master`. `PR CI` builds and tests it on .NET 10.
+3. Merging the PR publishes a **stable** NuGet release and a GitHub release. GitVersion picks the version: the patch number goes up by default, and `+semver: minor` or `+semver: major` in a commit message bumps further.
+4. To try a package before merging, run the **Publish CI/CD** workflow manually on your `feat/*` or `fix/*` branch. It publishes a prerelease such as `1.1.1-fix-http-endpoints.42`, without a tag. Manual runs on other branches are skipped.
+
+Packages are published with NuGet Trusted Publishing (OIDC) from the `nuget` GitHub environment, so the repository stores no NuGet API key.
+
 ## References
 
 - [Serverless code interpreter sessions in Azure Container Apps](https://learn.microsoft.com/en-us/azure/container-apps/sessions-code-interpreter)

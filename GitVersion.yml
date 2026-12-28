@@ -10,10 +10,6 @@ branches:
     mode: ContinuousDelivery
     label: useBranchName
     regex: ^features?[/-]
-  develop:
-    mode: ContinuousDelivery
-    label: preview
-    regex: ^dev(elop)?(ment)?$
 ignore:
   sha: []
 merge-message-formats: {}
