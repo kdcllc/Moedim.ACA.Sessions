@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moedim.ACA.Sessions.Options;
@@ -13,8 +12,6 @@ namespace Moedim.ACA.Sessions.Impl;
 public sealed class SessionsHttpClient : ISessionsHttpClient
 {
     private static readonly Action<ILogger, HttpMethod, string, Exception?> LogSending = LoggerMessage.Define<HttpMethod, string>(LogLevel.Debug, new EventId(1, nameof(SendAsync)), "Sending {Method} request to {Path}");
-
-    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
     private readonly string[] _scopes;
     private readonly bool _validateIdentifiers;
@@ -109,46 +106,7 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
 
         using (response)
         {
-            string? body = null;
-            try
-            {
-                var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-                body = Decode(bytes, response.Content.Headers.ContentType?.CharSet);
-            }
-            catch (Exception e) when (e is HttpRequestException or IOException)
-            {
-                // The status code is still reported without the body.
-            }
-
-            throw SessionsException.Create(request.Method, path, response, body);
-        }
-    }
-
-    // Error bodies are decoded leniently: an unknown charset or invalid bytes must never hide the status code.
-    private static string Decode(byte[] bytes, string? charSet)
-    {
-        Encoding encoding = Utf8;
-        if (!string.IsNullOrWhiteSpace(charSet))
-        {
-            try
-            {
-                encoding = Encoding.GetEncoding(charSet.Trim('"', ' '), EncoderFallback.ReplacementFallback, DecoderFallback.ReplacementFallback);
-            }
-            catch (ArgumentException)
-            {
-                encoding = Utf8;
-            }
-        }
-
-        try
-        {
-            var preamble = encoding.Preamble;
-            var offset = preamble.Length > 0 && bytes.AsSpan().StartsWith(preamble) ? preamble.Length : 0;
-            return encoding.GetString(bytes, offset, bytes.Length - offset);
-        }
-        catch (DecoderFallbackException)
-        {
-            return Utf8.GetString(bytes);
+            throw await SessionsResponse.CreateExceptionAsync(request.Method, path, response, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -168,10 +126,16 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
     // A path must stay relative to the pool endpoint: no scheme, no authority, no dot segments, no backslashes.
     private static void ValidatePath(string path)
     {
+        // Uri trims white space, which would turn a checked ".. " into a dot segment.
+        if (path.Length > 0 && (char.IsWhiteSpace(path[0]) || char.IsWhiteSpace(path[^1])))
+        {
+            throw new ArgumentException("The path cannot start or end with white space.", nameof(path));
+        }
+
         var end = path.IndexOfAny(['?', '#']);
         var pathPart = end < 0 ? path : path[..end];
 
-        if (pathPart.StartsWith('/') || pathPart.Contains('\\', StringComparison.Ordinal) || HasScheme(pathPart))
+        if (pathPart.StartsWith('/') || pathPart.Contains('\\', StringComparison.Ordinal) || RequestUris.HasScheme(pathPart))
         {
             throw new ArgumentException("The path must be relative to the sessions endpoint.", nameof(path));
         }
@@ -183,13 +147,6 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
             {
                 throw new ArgumentException("The path cannot contain '.' or '..' segments.", nameof(path));
             }
-        }
-
-        static bool HasScheme(string value)
-        {
-            var colon = value.IndexOf(':', StringComparison.Ordinal);
-            var slash = value.IndexOf('/', StringComparison.Ordinal);
-            return colon >= 0 && (slash < 0 || colon < slash);
         }
     }
 
@@ -207,21 +164,10 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
         }
 
         // Never send the bearer token anywhere but the configured endpoint.
-        if (!string.Equals(target.Scheme, _baseEndpoint.Scheme, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(target.Host, _baseEndpoint.Host, StringComparison.OrdinalIgnoreCase)
-            || target.Port != _baseEndpoint.Port)
+        if (!RequestUris.IsSameOrigin(target, _baseEndpoint))
         {
             throw new InvalidOperationException("Refusing to send a request to a host other than the configured sessions endpoint.");
         }
-
-        var builder = new UriBuilder(target);
-        var query = builder.Query.TrimStart('?');
-
-        // A link returned by the service may already carry some of these.
-        var present = query
-            .Split('&', StringSplitOptions.RemoveEmptyEntries)
-            .Select(pair => Uri.UnescapeDataString(pair.Split('=')[0]))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var parameters = new List<KeyValuePair<string, string?>>
         {
@@ -230,17 +176,8 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
         };
         parameters.AddRange(request.Query);
 
-        foreach (var (name, value) in parameters)
-        {
-            if (value is not null && present.Add(name))
-            {
-                var pair = $"{Uri.EscapeDataString(name)}={Uri.EscapeDataString(value)}";
-                query = query.Length == 0 ? pair : $"{query}&{pair}";
-            }
-        }
-
-        builder.Query = query;
-        return builder.Uri;
+        // A link returned by the service may already carry some of these.
+        return RequestUris.AppendQuery(target, parameters);
     }
 
     /// <summary>
