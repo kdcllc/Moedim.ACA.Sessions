@@ -1,0 +1,30 @@
+# Azure Container Apps custom container session pool
+# Get a token:
+#   az account get-access-token --resource https://dynamicsessions.io --query accessToken -o tsv
+@token = <access-token>
+
+@endpoint = https://<pool>.<environment-id>.<region>.azurecontainerapps.io
+@session_id = <random-session-id>
+@version = 2025-02-02-preview
+
+### Pass-through: any path is forwarded to the session's container
+GET {{endpoint}}/api/health?identifier={{session_id}}
+Authorization: Bearer {{token}}
+
+### Get a session
+POST {{endpoint}}/.management/getSession?identifier={{session_id}}&api-version={{version}}
+Authorization: Bearer {{token}}
+
+# Sample response:
+# { "identifier": "<session-id>", "etag": "<etag>", "expiresAt": "...", "createdAt": "...", "lastAccessedAt": "..." }
+
+### List sessions (no identifier)
+POST {{endpoint}}/.management/listSessions?skip=0&api-version={{version}}
+Authorization: Bearer {{token}}
+
+# Sample response (the array key is "value"):
+# { "value": [ { "identifier": "<session-id>" } ], "count": 1, "nextLink": null }
+
+### Stop a session (responds with text/plain)
+POST {{endpoint}}/.management/stopSession?identifier={{session_id}}&api-version={{version}}
+Authorization: Bearer {{token}}

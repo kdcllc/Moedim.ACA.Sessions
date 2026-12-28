@@ -1,1 +1,13 @@
-{"$id":"1","value":[{"$id":"2","properties":{"$id":"3","filename":"upload.md","size":55,"lastModifiedTime":"2025-10-12T15:42:24.3470666Z"}}]}
+{
+    "value": [
+        {
+            "name": "upload.md",
+            "type": "File",
+            "contentType": "text/markdown",
+            "sizeInBytes": 55,
+            "lastModifiedAt": "2026-12-28T15:00:00Z",
+            "directory": "docs"
+        }
+    ],
+    "nextLink": null
+}

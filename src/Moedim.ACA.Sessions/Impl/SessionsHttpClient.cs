@@ -11,6 +11,10 @@ namespace Moedim.ACA.Sessions.Impl;
 /// </summary>
 public sealed class SessionsHttpClient : ISessionsHttpClient
 {
+    private static readonly Action<ILogger, HttpMethod, string, Exception?> LogSending = LoggerMessage.Define<HttpMethod, string>(LogLevel.Debug, new EventId(1, nameof(SendAsync)), "Sending {Method} request to {Path}");
+
+    private readonly string[] _scopes;
+    private readonly bool _validateIdentifiers;
     private readonly ILogger<SessionsHttpClient> _logger;
     private readonly HttpClient _httpClient;
     private readonly Uri _baseEndpoint;
@@ -52,75 +56,151 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
         _httpClient = httpClient;
         _baseEndpoint = options.Value.Endpoint!;
 
+        _scopes = options.Value.Scopes;
+        _validateIdentifiers = options.Value.ValidateIdentifiers;
         _authTokenProvider = azureTokenProvider;
         _logger = logger;
         _userAgent = $"Moedim.ACA.Sessions/{typeof(SessionsHttpClient).Assembly.GetName().Version?.ToString() ?? "1.0.0"} (Language=dotnet)";
     }
 
     /// <inheritdoc/>
-    public async Task<HttpResponseMessage> SendAsync(
-        HttpMethod method,
-        string path,
-        string sessionId,
-        CancellationToken cancellationToken,
-        HttpContent? httpContent = null)
+    public async Task<HttpResponseMessage> SendAsync(SessionsRequest request, CancellationToken cancellationToken)
     {
-        var pathWithQueryString = $"{path}?identifier={sessionId}&api-version={_apiVersion}";
+        ArgumentNullException.ThrowIfNull(request);
 
-        var uri = new Uri(_baseEndpoint, pathWithQueryString);
-
-        using var request = new HttpRequestMessage(method, uri)
+        if (_validateIdentifiers && request.SessionId is not null)
         {
-            Content = httpContent,
+            SessionIdentifier.Validate(request.SessionId, nameof(request));
+        }
+
+        ValidateHeaders(request.Headers);
+
+        var uri = BuildUri(request);
+
+        using var message = new HttpRequestMessage(request.Method, uri)
+        {
+            Content = request.Content,
         };
 
-        await AddHeadersAsync(request, cancellationToken).ConfigureAwait(false);
+        await AddHeadersAsync(message, request, cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage? response = null;
+        // Only the path is logged or reported: the query carries the session identifier.
+        var path = uri.AbsolutePath;
+        LogSending(_logger, request.Method, path, null);
+
+        HttpResponseMessage response;
 
         try
         {
-            response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-
-            _logger.LogDebug("Sending {Method} request to {Uri}", method, uri);
+            response = await _httpClient.SendAsync(message, cancellationToken).ConfigureAwait(false);
         }
         catch (HttpRequestException e)
         {
-            throw new HttpRequestException($"Error sending request to {uri}: {e.Message}", e);
+            throw new HttpRequestException(e.HttpRequestError, $"Error sending {request.Method} request to {path}.", e, e.StatusCode);
         }
 
-        if (!response.IsSuccessStatusCode)
+        if (response.IsSuccessStatusCode)
         {
-            string? responseContent = null;
-            try
+            return response;
+        }
+
+        using (response)
+        {
+            throw await SessionsResponse.CreateExceptionAsync(request.Method, path, response, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static void ValidateHeaders(IDictionary<string, string> headers)
+    {
+        foreach (var (name, value) in headers)
+        {
+            if (string.IsNullOrEmpty(name) || name.Any(char.IsControl) || (value is not null && value.Any(char.IsControl)))
             {
-                responseContent = await response!.Content.ReadAsStringAsync().ConfigureAwait(false);
-                response.EnsureSuccessStatusCode(); // will always throw
-            }
-            catch (Exception e)
-            {
-                throw new HttpRequestException($"Request to {uri} failed with status code {(int)response.StatusCode}: {response.ReasonPhrase}. Response: {responseContent}", e);
+                throw new ArgumentException($"The header '{SafeName(name)}' contains control characters.", nameof(headers));
             }
         }
 
-        return response;
+        static string SafeName(string? name) => new((name ?? string.Empty).Where(c => !char.IsControl(c)).ToArray());
+    }
+
+    // A path must stay relative to the pool endpoint: no scheme, no authority, no dot segments, no backslashes.
+    private static void ValidatePath(string path)
+    {
+        // Uri trims white space, which would turn a checked ".. " into a dot segment.
+        if (path.Length > 0 && (char.IsWhiteSpace(path[0]) || char.IsWhiteSpace(path[^1])))
+        {
+            throw new ArgumentException("The path cannot start or end with white space.", nameof(path));
+        }
+
+        var end = path.IndexOfAny(['?', '#']);
+        var pathPart = end < 0 ? path : path[..end];
+
+        if (pathPart.StartsWith('/') || pathPart.Contains('\\', StringComparison.Ordinal) || RequestUris.HasScheme(pathPart))
+        {
+            throw new ArgumentException("The path must be relative to the sessions endpoint.", nameof(path));
+        }
+
+        foreach (var segment in pathPart.Split('/'))
+        {
+            var unescaped = Uri.UnescapeDataString(segment);
+            if (unescaped is "." or ".." || unescaped.Contains('\\', StringComparison.Ordinal))
+            {
+                throw new ArgumentException("The path cannot contain '.' or '..' segments.", nameof(path));
+            }
+        }
+    }
+
+    private Uri BuildUri(SessionsRequest request)
+    {
+        Uri target;
+        if (request.AbsoluteUri is { } link)
+        {
+            target = link.IsAbsoluteUri ? link : new Uri(_baseEndpoint, link);
+        }
+        else
+        {
+            ValidatePath(request.Path ?? string.Empty);
+            target = new Uri(_baseEndpoint, request.Path);
+        }
+
+        // Never send the bearer token anywhere but the configured endpoint.
+        if (!RequestUris.IsSameOrigin(target, _baseEndpoint))
+        {
+            throw new InvalidOperationException("Refusing to send a request to a host other than the configured sessions endpoint.");
+        }
+
+        var parameters = new List<KeyValuePair<string, string?>>
+        {
+            new("identifier", request.SessionId),
+            new("api-version", _apiVersion)
+        };
+        parameters.AddRange(request.Query);
+
+        // A link returned by the service may already carry some of these.
+        return RequestUris.AppendQuery(target, parameters);
     }
 
     /// <summary>
     /// Add required headers to the request instance.
     /// </summary>
-    private async Task AddHeadersAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    private async Task AddHeadersAsync(HttpRequestMessage message, SessionsRequest request, CancellationToken cancellationToken)
     {
         // User-Agent
-        request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+        message.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+
+        // Caller-supplied values go through header validation.
+        foreach (var (name, value) in request.Headers)
+        {
+            message.Headers.Add(name, value);
+        }
 
         // Optional auth header
         if (_authTokenProvider is not null)
         {
-            var token = await _authTokenProvider.GetTokenAsync(cancellationToken).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(token))
+            var accessToken = await _authTokenProvider.GetTokenAsync(_scopes, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(accessToken.Token))
             {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken.Token);
             }
         }
     }

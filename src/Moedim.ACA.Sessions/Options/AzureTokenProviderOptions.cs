@@ -6,12 +6,13 @@ namespace Moedim.ACA.Sessions.Options;
 public class AzureTokenProviderOptions
 {
     /// <summary>
-    /// Scopes to request tokens for.
-    /// </summary>
-    public required IEnumerable<string> Scopes { get; set; }
-
-    /// <summary>
     /// Number of minutes to refresh the token before it expires.
     /// </summary>
-    public required int RefreshBeforeMinutes { get; set; }
+    public int RefreshBeforeMinutes { get; set; } = 5;
+
+    /// <summary>
+    /// Client id of the user-assigned managed identity used by the default credential.
+    /// Ignored when a <see cref="Azure.Core.TokenCredential"/> is registered.
+    /// </summary>
+    public string? ManagedIdentityClientId { get; set; }
 }

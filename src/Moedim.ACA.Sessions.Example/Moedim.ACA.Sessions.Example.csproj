@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
 	<PropertyGroup>
-		<TargetFramework>net9.0</TargetFramework>
+		<TargetFramework>net10.0</TargetFramework>
 		<UserSecretsId>dotnet-moedim.aca.sessions.example-62C9E69F-A230-4AA5-A27D-8B2F67911DC1</UserSecretsId>
 		<DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
 	</PropertyGroup>
@@ -10,9 +10,11 @@
 		<PackageReference Include="Bet.Extensions.Templating.Console" />
 		<PackageReference Include="Microsoft.Extensions.Hosting" />
 		<PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" />
+		<PackageReference Include="ModelContextProtocol.Core" />
 	</ItemGroup>
 
 	<ItemGroup>
+	  <ProjectReference Include="../Moedim.ACA.Sessions.Agents/Moedim.ACA.Sessions.Agents.csproj" />
 	  <ProjectReference Include="../Moedim.ACA.Sessions/Moedim.ACA.Sessions.csproj" />
 	</ItemGroup>
 

@@ -5,7 +5,7 @@ namespace Moedim.ACA.Sessions.Models;
 /// <summary>
 /// Represents a request to execute a code snippet.
 /// </summary>
-public sealed class CodeExecutionRequest
+public sealed partial class CodeExecutionRequest
 {
     /// <summary>
     /// Gets or sets the unique session identifier.
@@ -14,36 +14,59 @@ public sealed class CodeExecutionRequest
 
     /// <summary>
     /// Gets or sets the code snippet to be executed.
+    /// The value read is sanitized when <see cref="SanitizeInput"/> is true.
     /// </summary>
     public required string Code
     {
-        get;
-        set => field = value is null ? string.Empty : SanitizeCodeInput(value, SanitizeInput);
+        get => SanitizeCodeInput(field, SanitizeInput);
+        set => field = value ?? string.Empty;
     }
 
     /// <summary>
     /// Sanitize input code by removing leading/trailing whitespace and backticks.
     /// </summary>
-    public required bool SanitizeInput { get; set; } = true;
+    public bool SanitizeInput { get; set; } = true;
 
     /// <summary>
     /// Code input type.
     /// </summary>
-    public CodeInputType CodeInputType { get; } = CodeInputType.Inline;
+    public CodeInputType CodeInputType { get; set; } = CodeInputType.Inline;
 
     /// <summary>
     /// Code execution type.
     /// </summary>
-    public CodeExecutionType CodeExecutionType { get; } = CodeExecutionType.Synchronous;
+    public CodeExecutionType CodeExecutionType { get; set; } = CodeExecutionType.Synchronous;
 
     /// <summary>
-    /// Timeout in seconds for the code execution.
+    /// Timeout in seconds for the code execution, from 1 to 220.
     /// </summary>
-    public int TimeoutInSeconds { get; } = 100;
+    public int TimeoutInSeconds { get; set; } = 100;
 
-    private static Regex RemoveLeadingWhitespaceBackticksPython() => new(@"^(\s|`)*(?i:python)?\s*", RegexOptions.Compiled | RegexOptions.ExplicitCapture);
+    /// <summary>
+    /// Maximum length of the output streams.
+    /// </summary>
+    public int? OutputStreamsMaxLength { get; set; }
 
-    private static Regex RemoveTrailingWhitespaceBackticks() => new(@"(\s|`)*$", RegexOptions.Compiled | RegexOptions.ExplicitCapture);
+    /// <summary>
+    /// Whether to return the result in Jupyter format.
+    /// </summary>
+    public bool? ReturnJupyterFormatExecutionResult { get; set; }
+
+    /// <summary>
+    /// Whether to run on an empty kernel.
+    /// </summary>
+    public bool? UseEmptyKernel { get; set; }
+
+    /// <summary>
+    /// Optional client operation id, sent as the <c>operation-id</c> header.
+    /// </summary>
+    public string? OperationId { get; set; }
+
+    [GeneratedRegex(@"^(\s|`)*(?i:python)?\s*", RegexOptions.ExplicitCapture)]
+    private static partial Regex RemoveLeadingWhitespaceBackticksPython();
+
+    [GeneratedRegex(@"(\s|`)*$", RegexOptions.ExplicitCapture)]
+    private static partial Regex RemoveTrailingWhitespaceBackticks();
 
     /// <summary>
     /// Sanitize input to the python REPL.

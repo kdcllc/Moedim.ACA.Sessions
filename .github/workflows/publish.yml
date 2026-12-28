@@ -1,51 +1,64 @@
 name: "Publish CI/CD"
 
-# Controls when the workflow will run
+# GitHub Flow: feature branches (feat/*, fix/*) merge into master.
+# - A merged PR into master publishes a STABLE release (GitVersion SemVer, e.g. 1.1.1;
+#   "+semver: minor|major" in a commit message bumps further) and creates a GitHub release.
+# - A manual run (workflow_dispatch) on master publishes the same stable version.
+# - A manual run on a feat/* or fix/* branch publishes a PRERELEASE
+#   <next MajorMinorPatch>-<branch>.<run number>, e.g. 1.1.1-fix-http-endpoints.42 (no tag/release).
+# PRs closed without merging and other branches never publish; see the `if:` on the build job.
 on:
   workflow_dispatch:
   pull_request:
     branches:
-      - dev
       - master
     types:
       - closed
 
-# environment vars
+# Default to least privilege; jobs opt in to what they need.
+permissions:
+  contents: read
+
 env:
   configuration: Release
   solution: Moedim.ACA.Sessions.slnx
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # This workflow contains a single job called "build"
+  # Builds, tests and packs. Runs repository code, so it gets NO id-token permission.
   build:
-    # The type of runner that the job will run on
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true) ||
+      (github.event_name == 'workflow_dispatch' &&
+        (github.ref == 'refs/heads/master' ||
+         startsWith(github.ref, 'refs/heads/feat/') ||
+         startsWith(github.ref, 'refs/heads/fix/')))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
-      Version: ${{ steps.gitversion.outputs.semVer }}
+      Version: ${{ steps.version.outputs.version }}
+      IsPrerelease: ${{ steps.version.outputs.prerelease }}
       CommitsSinceVersionSource: ${{ steps.gitversion.outputs.CommitsSinceVersionSource }}
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # to fetch all history for all tags and branches
+          fetch-depth: 0 # GitVersion needs full history
 
-      - uses: actions/setup-dotnet@v3
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "9.0.x"
+          dotnet-version: "10.0.x"
 
       # https://github.com/GitTools/actions/blob/main/docs/examples/github/gitversion/setup.md#usage-examples
       - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@v3.2.1
+        uses: gittools/actions/gitversion/setup@v4.7.2
         with:
-         versionSpec: '6.4.x'
+          versionSpec: '6.4.x'
 
       # https://github.com/GitTools/actions/blob/main/docs/examples/github/gitversion/execute/usage-examples.md
       - name: Use GitVersion
         id: gitversion
-        uses: gittools/actions/gitversion/execute@v3.2.1
+        uses: gittools/actions/gitversion/execute@v4.7.2
 
       - name: Display GitVersion outputs
         run: |
@@ -53,7 +66,33 @@ jobs:
           echo "NuGetVersionV2: ${{ steps.gitversion.outputs.semVer }}"
           echo "VersionSourceSha: ${{ steps.gitversion.outputs.versionSourceSha }}"
           echo "CommitsSinceVersionSource: ${{ steps.gitversion.outputs.commitsSinceVersionSource }}"
-          echo "CommitDate: ${{ steps.gitversion.outputs.preReleaseTagWithDash }}"
+
+      # master (merged PR or manual run): stable GitVersion SemVer.
+      # feat/* or fix/* (manual run): <MajorMinorPatch>-<sanitized branch>.<run number>, always unique.
+      - name: Compute package version
+        id: version
+        env:
+          SEMVER: ${{ steps.gitversion.outputs.semVer }}
+          MAJOR_MINOR_PATCH: ${{ steps.gitversion.outputs.majorMinorPatch }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$REF_NAME" = "master" ]; then
+            version="$SEMVER"
+            case "$version" in
+              *-*) echo "::error::master produced a prerelease version '$version'; expected stable"; exit 1 ;;
+            esac
+            prerelease=false
+          else
+            label=$(printf '%s' "$REF_NAME" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^0-9a-z-]/-/g' -e 's/--*/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-40)
+            version="${MAJOR_MINOR_PATCH}-${label}.${RUN_NUMBER}"
+            prerelease=true
+          fi
+          echo "Package version: $version (prerelease: $prerelease)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
 
       - name: Clear Nuget Feeds
         run: dotnet nuget locals --clear all
@@ -62,37 +101,68 @@ jobs:
         run: dotnet restore ${{ env.solution }} -v quiet
 
       - name: Build
-        run:
-          dotnet build ${{ env.solution }} --configuration ${{ env.configuration }} -p:Version=${{ steps.gitversion.outputs.semVer }}
+        run: dotnet build ${{ env.solution }} --configuration ${{ env.configuration }} --no-restore -p:Version=${{ steps.version.outputs.version }}
+
       - name: Test
-        run: dotnet test --no-build --verbosity normal
+        run: dotnet test ${{ env.solution }} --configuration ${{ env.configuration }} --no-build --verbosity normal
 
       - name: Package
-        run:
-          dotnet pack --no-build --configuration ${{ env.configuration }} --no-restore -p:Version=${{ steps.gitversion.outputs.semVer }} -o packages
+        run: dotnet pack ${{ env.solution }} --configuration ${{ env.configuration }} --no-build --no-restore -p:Version=${{ steps.version.outputs.version }} -o packages
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: packages/*.nupkg
+          if-no-files-found: error
+          retention-days: 7
+
+  # Pushes the packed artifacts. The ONLY job that can mint an OIDC token, and it runs no repository code.
+  publish:
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment: nuget # must match the environment in the nuget.org Trusted Publishing policy
+    permissions:
+      id-token: write # OIDC token for NuGet.org Trusted Publishing
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget-packages
+          path: packages
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      # Exchange the GitHub OIDC token for a short-lived (~1h) NuGet API key.
+      # https://learn.microsoft.com/nuget/nuget-org/trusted-publishing
+      - name: NuGet login (OIDC)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }} # nuget.org profile name (not email)
 
       - name: Publish Nuget Packages
-        run: dotnet nuget push packages/*.nupkg --api-key ${{ secrets.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate -n
+        run: dotnet nuget push packages/*.nupkg --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate -n
 
   tag:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
-      actions: read
-    needs: [build]
+    needs: [build, publish]
     steps:
       - name: Display GitVersion outputs
         run: |
           echo "Version: ${{ needs.build.outputs.Version }}"
+          echo "IsPrerelease: ${{ needs.build.outputs.IsPrerelease }}"
           echo "CommitsSinceVersionSource: ${{ needs.build.outputs.CommitsSinceVersionSource }}"
 
+      # Stable releases only; feature prereleases are published to NuGet without a tag.
       - name: Create Tag and Release
-        id: create_release
-        uses: actions/create-release@v1.1.1
-        if: needs.build.outputs.CommitsSinceVersionSource > 0 # only create a release if there has been a commit
+        if: needs.build.outputs.IsPrerelease == 'false' && needs.build.outputs.CommitsSinceVersionSource > 0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # this token is provided by actions not need to create
-        with:
-          tag_name: ${{ needs.build.outputs.Version }}
-          release_name: Release ${{ needs.build.outputs.Version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.Version }}
+          TARGET_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+        run: gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "Release $VERSION" --generate-notes

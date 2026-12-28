@@ -1,5 +1,7 @@
+using Azure.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moedim.ACA.Sessions;
@@ -13,8 +15,6 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// </summary>
 public static class ACASessionsServiceCollectionExtensions
 {
-    private static readonly char[] ScopeSeparators = [' ', ',', ';'];
-
     /// <summary>
     /// Adds the ACA Sessions services to the specified IServiceCollection.
     /// </summary>
@@ -24,8 +24,37 @@ public static class ACASessionsServiceCollectionExtensions
         this IServiceCollection services)
     {
         services.AddCodeInterpreter();
+        services.AddShellInterpreter();
         services.AddSessionsHttpClient();
         services.AddAzureTokenProvider();
+        services.AddSessionManager();
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the ACA Sessions services and authenticates with the supplied credential.
+    /// </summary>
+    /// <param name="services">The IServiceCollection to add the services to.</param>
+    /// <param name="credential">The credential used to acquire tokens.</param>
+    /// <returns>The updated IServiceCollection.</returns>
+    public static IServiceCollection AddACASessions(
+        this IServiceCollection services,
+        TokenCredential credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+
+        services.AddSingleton(credential);
+        return services.AddACASessions();
+    }
+
+    /// <summary>
+    /// Adds the SessionManager service to the specified IServiceCollection.
+    /// </summary>
+    /// <param name="services">The IServiceCollection to add the service to.</param>
+    /// <returns>The updated IServiceCollection.</returns>
+    public static IServiceCollection AddSessionManager(this IServiceCollection services)
+    {
+        services.TryAddScoped<ISessionManager, SessionManager>();
         return services;
     }
 
@@ -36,7 +65,67 @@ public static class ACASessionsServiceCollectionExtensions
     /// <returns></returns>
     public static IServiceCollection AddCodeInterpreter(this IServiceCollection services)
     {
-        services.AddScoped<ICodeInterpreter, CodeInterpreter>();
+        services.TryAddScoped<ICodeInterpreter, CodeInterpreter>();
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the ShellInterpreter service, which runs commands in shell session pools. It needs
+    /// <see cref="AddSessionsHttpClient"/>; <c>AddACASessions</c> registers both.
+    /// </summary>
+    /// <param name="services">The IServiceCollection to add the service to.</param>
+    /// <returns>The updated IServiceCollection.</returns>
+    public static IServiceCollection AddShellInterpreter(this IServiceCollection services)
+    {
+        services.TryAddScoped<IShellInterpreter, ShellInterpreter>();
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the client for custom container session pools, its options bound from <c>ACASessions:CustomContainer</c>
+    /// and the Azure token provider. <c>AddACASessions</c> does not call this: these pools have their own endpoint.
+    /// </summary>
+    /// <param name="services">The IServiceCollection to add the services to.</param>
+    /// <returns>The updated IServiceCollection.</returns>
+    public static IServiceCollection AddACASessionsCustomContainer(this IServiceCollection services)
+    {
+        services.AddAzureTokenProvider();
+
+        if (!services.Any(d => d.ServiceType == typeof(CustomContainerSessionClientMarker)))
+        {
+            services.AddSingleton<CustomContainerSessionClientMarker>();
+            AddResilientTimeouts(services.AddHttpClient<ICustomContainerSessionClient, CustomContainerSessionClient>(
+                client => client.Timeout = Timeout.InfiniteTimeSpan)
+                .ConfigurePrimaryHttpMessageHandler((handler, _) => DisableRedirects(handler)));
+        }
+
+        services.AddOptions<CustomContainerSessionOptions>()
+            .Configure<IConfiguration>((settings, configuration) =>
+            {
+                var section = configuration.GetSection("ACASessions:CustomContainer");
+
+                // Assign properties explicitly to avoid Bind issues
+                if (Uri.TryCreate(section["Endpoint"], UriKind.Absolute, out var endpoint))
+                {
+                    settings.Endpoint = endpoint;
+                }
+
+                if (section["ManagementApiVersion"] is string apiVersion && !string.IsNullOrEmpty(apiVersion))
+                {
+                    settings.ManagementApiVersion = apiVersion;
+                }
+
+                if (ReadScopes(section) is { Length: > 0 } scopes)
+                {
+                    settings.Scopes = scopes;
+                }
+
+                if (bool.TryParse(section["ValidateIdentifiers"], out var validateIdentifiers))
+                {
+                    settings.ValidateIdentifiers = validateIdentifiers;
+                }
+            });
+
         return services;
     }
 
@@ -58,30 +147,9 @@ public static class ACASessionsServiceCollectionExtensions
                     settings.RefreshBeforeMinutes = refreshBeforeMinutes;
                 }
 
-                // Support multiple configuration shapes for arrays:
-                // 1) Indexed keys (JSON arrays) -> ACASessions:AzureTokenProvider:Scopes:0, Scopes:1
-                // 2) Single-string fallback with space/comma/semicolon separators -> ACASessions:AzureTokenProvider:Scopes
-                var scopesSection = section.GetSection("Scopes");
-
-                // Prefer a direct string value when present (e.g. "scope-a scope-b") then
-                // fall back to child entries (e.g. Scopes:0, Scopes:1) which are used by
-                // JSON arrays and indexed configuration providers.
-                var scopesRawValue = scopesSection.Value;
-                if (!string.IsNullOrEmpty(scopesRawValue))
+                if (section["ManagedIdentityClientId"] is string clientId && !string.IsNullOrEmpty(clientId))
                 {
-                    // Legacy/support for a single config key with separated values
-                    settings.Scopes = scopesRawValue.Split(ScopeSeparators, StringSplitOptions.RemoveEmptyEntries);
-                }
-                else
-                {
-                    // Read indexed/array-style configuration (e.g. Scopes:0, Scopes:1 or JSON array)
-                    var childValues = scopesSection.GetChildren()
-                        .Select(c => c.Value)
-                        .Where(s => !string.IsNullOrEmpty(s))
-                        .Select(s => s!)
-                        .ToArray();
-
-                    settings.Scopes = childValues.Length > 0 ? childValues : Array.Empty<string>();
+                    settings.ManagedIdentityClientId = clientId;
                 }
             });
 
@@ -89,7 +157,9 @@ public static class ACASessionsServiceCollectionExtensions
         {
             var options = sp.GetRequiredService<IOptions<AzureTokenProviderOptions>>();
             var logger = sp.GetRequiredService<ILogger<AzureTokenProvider>>();
-            return new AzureTokenProvider(options, logger);
+            return sp.GetService<TokenCredential>() is { } credential
+                ? new AzureTokenProvider(options, logger, credential)
+                : new AzureTokenProvider(options, logger);
         });
 
         return services;
@@ -102,7 +172,15 @@ public static class ACASessionsServiceCollectionExtensions
     /// <returns>The updated IServiceCollection.</returns>
     public static IServiceCollection AddSessionsHttpClient(this IServiceCollection services)
     {
-        services.AddHttpClient<ISessionsHttpClient, SessionsHttpClient>();
+        // A second resilience handler would multiply the retries, so the client is configured once.
+        if (!services.Any(d => d.ServiceType == typeof(SessionsHttpClientMarker)))
+        {
+            services.AddSingleton<SessionsHttpClientMarker>();
+
+            AddResilientTimeouts(services.AddHttpClient<ISessionsHttpClient, SessionsHttpClient>(
+                client => client.Timeout = Timeout.InfiniteTimeSpan)
+                .ConfigurePrimaryHttpMessageHandler((handler, _) => DisableRedirects(handler)));
+        }
 
         services.AddOptions<SessionsHttpClientOptions>()
             .Configure<IConfiguration>((settings, configuration) =>
@@ -119,8 +197,60 @@ public static class ACASessionsServiceCollectionExtensions
                 {
                     settings.ApiVersion = apiVersion;
                 }
+
+                if (ReadScopes(section) is { Length: > 0 } scopes)
+                {
+                    settings.Scopes = scopes;
+                }
+
+                if (bool.TryParse(section["ValidateIdentifiers"], out var validateIdentifiers))
+                {
+                    settings.ValidateIdentifiers = validateIdentifiers;
+                }
             });
 
         return services;
+    }
+
+    // Redirects are not followed: a followed 307 replays the body and caller headers to whatever host it names,
+    // and drops the token and identifier even on the same host. The 3xx response goes back to the caller.
+    // The resilience pipeline owns the timeouts: an execution may run for up to 220 seconds,
+    // which is longer than both the HttpClient and the standard handler defaults.
+    private static void AddResilientTimeouts(IHttpClientBuilder builder)
+        => builder.AddStandardResilienceHandler(options =>
+        {
+            options.Retry.DisableForUnsafeHttpMethods();
+            options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(240);
+            options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(300);
+            options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(480);
+        });
+
+    // Adjusts the handler in place, so a primary handler supplied by the application is kept, not replaced.
+    private static void DisableRedirects(HttpMessageHandler handler)
+    {
+        switch (handler)
+        {
+            case SocketsHttpHandler sockets:
+                sockets.AllowAutoRedirect = false;
+                break;
+            case HttpClientHandler client:
+                client.AllowAutoRedirect = false;
+                break;
+        }
+    }
+
+    private static string[] ReadScopes(IConfigurationSection section)
+        => section.GetSection("Scopes").GetChildren()
+            .Select(child => child.Value)
+            .OfType<string>()
+            .Where(scope => !string.IsNullOrWhiteSpace(scope))
+            .ToArray();
+
+    private sealed class SessionsHttpClientMarker
+    {
+    }
+
+    private sealed class CustomContainerSessionClientMarker
+    {
     }
 }

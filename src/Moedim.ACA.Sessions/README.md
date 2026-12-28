@@ -5,55 +5,86 @@ Moedim.ACA.Sessions is a .NET library designed to simplify secure code execution
 
 ## Features
 
-- Secure remote code execution via HTTP
-- Azure token provider abstraction and implementation
-- Session management for code execution workflows
-- File upload and download support
-- Extensible dependency injection for easy integration
-- Strongly-typed models for requests and results
+- Code execution (synchronous and asynchronous) in isolated sessions
+- File upload, list, download, metadata and delete, including subdirectories
+- Session get, list and delete (`ISessionManager`)
+- Microsoft Entra authentication with `DefaultAzureCredential` or your own `TokenCredential`
+- Typed errors (`SessionsException` with `StatusCode` and `ErrorCode`)
+- Shell session pools (preview) with `IShellInterpreter` ([docs](https://github.com/kdcllc/Moedim.ACA.Sessions#shell-session-pools-preview))
+- Custom container session pools with `ICustomContainerSessionClient` ([docs](https://github.com/kdcllc/Moedim.ACA.Sessions#custom-container-session-pools))
+
+## Requirements
+
+- .NET 10 (`net10.0`). .NET 8 and .NET 9 support was dropped (end of support 2026-11-10).
+- The **Azure ContainerApps Session Executor** role (`0fb8eba5-a2bb-4abe-b1c1-49dfad359bb0`) on the session pool.
 
 ## Installation
-
-Install via NuGet:
 
 ```bash
 dotnet add package Moedim.ACA.Sessions
 ```
 
-Or via the NuGet Package Manager:
+## Configuration
 
-```powershell
-PM> Install-Package Moedim.ACA.Sessions
+```json
+{
+  "ACASessions": {
+    "AzureTokenProvider": {
+      "RefreshBeforeMinutes": 5,
+      "ManagedIdentityClientId": "<optional-client-id>"
+    },
+    "SessionsHttpClient": {
+      "Endpoint": "https://{region}.dynamicsessions.io/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/sessionPools/{sessionPoolName}",
+      "ApiVersion": "2025-10-02-preview",
+      "Scopes": [ "https://dynamicsessions.io/.default" ],
+      "ValidateIdentifiers": true
+    }
+  }
+}
 ```
 
 ## Usage Example
 
 ```csharp
-using Moedim.ACA.Sessions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Moedim.ACA.Sessions;
+using Moedim.ACA.Sessions.Models;
 
+// configuration: your IConfiguration
 var services = new ServiceCollection();
-services.AddACASessions();
+services.AddSingleton<IConfiguration>(configuration);
+services.AddLogging();
+services.AddACASessions(); // or AddACASessions(tokenCredential)
 
-var provider = services.BuildServiceProvider();
-var client = provider.GetRequiredService<ISessionsHttpClient>();
+using var provider = services.BuildServiceProvider();
+using var scope = provider.CreateScope();
+var interpreter = scope.ServiceProvider.GetRequiredService<ICodeInterpreter>();
 
-// Example: Execute code remotely
-var result = await client.ExecuteCodeAsync(new CodeExecutionRequest {
- Code = "print('Hello, ACA!')",
- Language = "python"
-});
-Console.WriteLine(result.Output);
+var result = await interpreter.ExecuteAsync(new CodeExecutionRequest
+{
+    SessionId = SessionIdentifier.NewId(),
+    Code = "print('Hello, ACA!')"
+}, CancellationToken.None);
+
+Console.WriteLine(result.Result?.StdOut);
 ```
+
+## Security and limits
+
+- Your application must create and own session identifiers; never let an LLM choose them. Use one random id per user or conversation.
+- Maximum execution time is 220 seconds; maximum upload is 128 MB.
+- Only GET and other safe methods are retried.
 
 ## Documentation
 
-- [API Reference](../Moedim.ACA.Sessions/)
-- [Example Project](../../Moedim.ACA.Sessions.Example/)
+- [Full documentation](https://github.com/kdcllc/Moedim.ACA.Sessions#readme)
+- [Example project](https://github.com/kdcllc/Moedim.ACA.Sessions/tree/master/src/Moedim.ACA.Sessions.Example)
+- [REST reference](https://learn.microsoft.com/rest/api/data-plane/containerapps/)
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE](../../LICENSE) file for details.
+This project is licensed under the MIT License. See the [LICENSE](https://github.com/kdcllc/Moedim.ACA.Sessions/blob/master/LICENSE) file for details.
 
 ## Contributing
 

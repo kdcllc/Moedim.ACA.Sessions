@@ -1,14 +1,10 @@
 using System.Net;
-using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moedim.ACA.Sessions.Impl;
 using Moedim.ACA.Sessions.Options;
 using Moq;
 using Moq.Protected;
-using Xunit;
 
 namespace Moedim.ACA.Sessions.UnitTest.Impl;
 
@@ -72,7 +68,7 @@ public class SessionsHttpClientTests
 
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = CreateClient(httpClient);
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync(HttpMethod.Get, "sessions", "session1", CancellationToken.None));
+        await Assert.ThrowsAsync<SessionsException>(() => client.SendAsync(HttpMethod.Get, "sessions", "session1", CancellationToken.None));
     }
 
     [Fact(DisplayName = "AddHeadersAsync_WithTokenProvider_AddsAuthorizationHeader")]
@@ -82,7 +78,8 @@ public class SessionsHttpClientTests
         handlerMock.Protected()
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.Is<HttpRequestMessage>(req => req.Headers.Authorization != null), ItExpr.IsAny<CancellationToken>())
             .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.OK));
-        _tokenProviderMock.Setup(x => x.GetTokenAsync(It.IsAny<CancellationToken>())).ReturnsAsync("token123");
+        _tokenProviderMock.Setup(x => x.GetTokenAsync(It.IsAny<string[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Azure.Core.AccessToken("token123", DateTimeOffset.UtcNow.AddMinutes(10)));
 
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = CreateClient(httpClient, _tokenProviderMock.Object);

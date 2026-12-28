@@ -14,4 +14,9 @@ public sealed class FileDownloadRequest
     /// Gets or sets the remote file name to download.
     /// </summary>
     public required string RemoteFileName { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional directory of the file, relative to the session data directory.
+    /// </summary>
+    public string? Path { get; set; }
 }

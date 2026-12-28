@@ -15,6 +15,18 @@ public sealed class CodeExecutionResult
     public required string Id { get; set; }
 
     /// <summary>
+    /// Gets or sets the session identifier.
+    /// </summary>
+    [JsonPropertyName("identifier")]
+    public string? Identifier { get; set; }
+
+    /// <summary>
+    /// Gets or sets the execution type.
+    /// </summary>
+    [JsonPropertyName("executionType")]
+    public string? ExecutionType { get; set; }
+
+    /// <summary>
     /// Gets or sets the status of the execution (e.g., Succeeded, Failed).
     /// </summary>
     [JsonPropertyName("status")]
@@ -27,6 +39,24 @@ public sealed class CodeExecutionResult
     public CodeExecutionDetails? Result { get; set; }
 
     /// <summary>
+    /// Gets or sets the error of the execution.
+    /// </summary>
+    [JsonPropertyName("error")]
+    public SessionsError? Error { get; set; }
+
+    /// <summary>
+    /// Gets or sets the value of the <c>Operation-Location</c> response header.
+    /// </summary>
+    [JsonIgnore]
+    public Uri? OperationLocation { get; set; }
+
+    /// <summary>
+    /// Gets or sets the value of the <c>operation-id</c> response header.
+    /// </summary>
+    [JsonIgnore]
+    public string? OperationId { get; set; }
+
+    /// <summary>
     /// Returns a string representation of the execution result.
     /// </summary>
     public override string ToString()
@@ -37,7 +67,8 @@ public sealed class CodeExecutionResult
             status = Status,
             result = Result?.ExecutionResult,
             stdOut = Result?.StdOut,
-            stdErr = Result?.StdErr
+            stdErr = Result?.StdErr,
+            executionTimeInMilliseconds = Result?.ExecutionTimeInMilliseconds
         });
     }
 }

@@ -4,16 +4,21 @@ using System.Text.Json.Serialization;
 namespace Moedim.ACA.Sessions.Models;
 
 /// <summary>
-/// Code input type.
+/// Code execution type.
 /// </summary>
-[Description("Code input type.")]
-[JsonConverter(typeof(JsonStringEnumConverter))]
+[Description("Code execution type.")]
+[JsonConverter(typeof(JsonStringEnumConverter<CodeExecutionType>))]
 public enum CodeExecutionType
 {
     /// <summary>
-    /// Code is provided as a inline string.
+    /// The request completes when the execution completes.
     /// </summary>
-    [Description("Code is provided as a inline string.")]
-    [JsonPropertyName("synchronous")]
-    Synchronous
+    [Description("The request completes when the execution completes.")]
+    Synchronous,
+
+    /// <summary>
+    /// The request returns at once and the execution is polled.
+    /// </summary>
+    [Description("The request returns at once and the execution is polled.")]
+    Asynchronous
 }

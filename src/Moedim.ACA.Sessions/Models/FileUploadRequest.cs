@@ -19,4 +19,9 @@ public sealed class FileUploadRequest
     /// Gets or sets the content of the file as a byte array.
     /// </summary>
     public required byte[] FileContent { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional directory upload to, relative to the session data directory.
+    /// </summary>
+    public string? Path { get; set; }
 }
