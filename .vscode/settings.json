@@ -10,7 +10,7 @@
 
   "github.copilot.chat.commitMessageGeneration.instructions": [
     {
-      "file": ".github/instructions/commit-message.instructions.md"
+      "file": ".claude/rules/commit-message.md"
     }
   ],
   "github.copilot.chat.codesearch.enabled": true,

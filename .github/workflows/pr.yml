@@ -13,6 +13,9 @@ env:
   solution: Moedim.ACA.Sessions.slnx
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
 jobs:
   # This workflow contains a single job called "build"
   build:
@@ -26,9 +29,11 @@ jobs:
         with:
           fetch-depth: 0 # to fetch all history for all tags and branches
 
-      - uses: actions/setup-dotnet@v3
+      - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "9.0.x"
+          dotnet-version: |
+            9.0.x
+            10.0.x
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.solution }} -v quiet
@@ -37,4 +42,4 @@ jobs:
         run: dotnet build ${{ env.solution }} --configuration ${{ env.configuration }}
 
       - name: Test
-        run: dotnet test --no-build --verbosity normal
+        run: dotnet test ${{ env.solution }} --configuration ${{ env.configuration }} --no-build --verbosity normal
