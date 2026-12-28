@@ -2,12 +2,12 @@
 title: "ACA dynamic sessions: platform state (Dec 2026) vs. Moedim.ACA.Sessions"
 topic: aca-sessions-platform-refresh
 date: 2026-12-28
-status: ingested
+status: shipped
 recheck_by: 2027-06-30
-shipped_in: []
-goals: []
+shipped_in: [1.1.0-preview.7, 1.1.0-preview.12, 1.1.0-preview.16]
+goals: [ci-nuget-oidc-split, aca-core-api-refresh, aca-shell-custom-mcp]
 supersedes: []
-memory: [20261228T144558Z-a9c5bc87]
+memory: [20261228T144558Z-a9c5bc87, 20261228T161831Z-ad8ba7c3]
 ---
 
 # ACA dynamic sessions: platform state (Dec 2026) vs. Moedim.ACA.Sessions
@@ -79,7 +79,11 @@ independent sources agree · **low** = inferred or single community source.
 
 - **Adopted:** NuGet publishing moves from an API key to OIDC Trusted Publishing (`NuGet/login@v1`, `vars.NUGET_USER`). It is implemented
   in `.github/workflows/publish.yml`, and the job split and environment are pending (record 20261228T143742Z-6f8638a9).
-- **Pending (Phase 3):** target frameworks, scope (Shell, custom container, MCP), Sandboxes positioning, legacy samples.
+- **Adopted:** net10.0 only; data plane 2025-10-02-preview; host-bound agent session ids; Session Executor role only (PR #7).
+- **Adopted:** Shell pools, custom container client, MCP server example via ModelContextProtocol.Core 2.5.0 (PR #8).
+- **Adopted:** rest/ samples rewritten for 2025-10-02-preview.
+- **Rejected (for now):** ACA Sandboxes adapter; the library stays "dynamic sessions only".
+- **Corrected by Learn (2026-12-28):** listSessions returns `sessions` (custom container `.management/listSessions` returns `value`); Session uses `expireAt` (custom container uses `expiresAt`); file delete is `DELETE files/{name}` → 204.
 
 ## Open questions
 
