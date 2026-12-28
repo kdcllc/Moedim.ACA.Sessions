@@ -1,4 +1,4 @@
-﻿
+
 # Moedim.ACA.Sessions.Example
 
 This is a sample console application demonstrating how to use the Moedim.ACA.Sessions library in a real-world scenario. It showcases best practices for dependency injection, configuration, and logging in .NET console apps.
@@ -12,6 +12,7 @@ This is a sample console application demonstrating how to use the Moedim.ACA.Ses
 
 ## Getting Started
 
+Requires the .NET 10 SDK.
 
 1. Clone the repository and navigate to the example app directory:
 
@@ -33,7 +34,10 @@ dotnet run
 
 ## How It Works
 
-The example app configures dependency injection and logging, then demonstrates how to use the `ISessionsHttpClient` from Moedim.ACA.Sessions to execute code remotely and manage sessions. See `Program.cs` and `Main.cs` for implementation details.
+The example app configures dependency injection and logging, then runs a code execution agent. See `Program.cs`, `Main.cs` and `CodeAgent.cs` for implementation details.
+
+- The host creates the session id (`SessionIdentifier.NewId()`) and binds it with `ICodeInterpreterPluginFactory.Create(sessionId)`; the model never chooses it.
+- Azure OpenAI is authenticated with a `TokenCredential`, not a pre-fetched static token.
 
 ## Related Resources
 

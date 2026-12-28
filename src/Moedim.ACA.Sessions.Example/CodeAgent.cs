@@ -3,14 +3,14 @@ using Azure.Core;
 using Azure.Identity;
 using Microsoft.Agents.AI;
 using Moedim.ACA.Sessions.Agents;
-using OpenAI;
+using OpenAI.Chat;
 
 namespace Moedim.ACA.Sessions.Example;
 
 /// <summary>
 /// Agent that can execute code via the Code Interpreter plugin.
 /// </summary>
-public class CodeAgent
+internal sealed class CodeAgent
 {
     private readonly AIAgent _agent;
 
@@ -22,7 +22,6 @@ public class CodeAgent
     {
         var config = serviceProvider.GetRequiredService<IConfiguration>();
         var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
-        var authTokenProvider = serviceProvider.GetRequiredService<IAzureTokenProvider>();
 
         var endpoint = config["AzureOpenAI:Endpoint"];
         if (string.IsNullOrWhiteSpace(endpoint))
@@ -36,27 +35,25 @@ public class CodeAgent
             throw new InvalidOperationException("AzureOpenAI:DeploymentName configuration is missing.");
         }
 
-        // https://cognitiveservices.azure.com/.default
-        var accessToken = authTokenProvider.GetTokenAsync(
-            ["https://cognitiveservices.azure.com/.default"],
-            CancellationToken.None).GetAwaiter().GetResult();
+        var credential = serviceProvider.GetService<TokenCredential>() ?? new DefaultAzureCredential();
 
-        var creds = new StaticTokenCredential(accessToken);
+        // One session per agent instance; the host picks it, never the model.
+        var plugin = serviceProvider.GetRequiredService<ICodeInterpreterPluginFactory>()
+            .Create(SessionIdentifier.NewId());
 
         _agent = new AzureOpenAIClient(
             new Uri(endpoint),
-            creds)
+            credential)
             .GetChatClient(deploymentName)
-            .CreateAIAgent(
+            .AsAIAgent(
                 instructions: @"
                 You are a code execution agent that can run Python code snippets using the Code Interpreter service.
-                use the same session for all code execution requests.
-                Always use the provided tools to execute code `CodeInterpreterPlugin`.
+                Always use the provided tools to execute code and to list files.
                 When code requires creation of files use the following path `/mnt/data` for creation.",
                 name: "CodeExecutionAgent",
-                tools: [.. serviceProvider.GetRequiredService<CodeInterpreterPlugin>().AsAITools()],
-                services: serviceProvider,
-                loggerFactory: loggerFactory);
+                tools: [.. plugin.AsAITools()],
+                loggerFactory: loggerFactory,
+                services: serviceProvider);
     }
 
     /// <summary>
@@ -65,7 +62,7 @@ public class CodeAgent
     /// <param name="userInput"></param>
     /// <param name="cancellationToken"></param>
     /// <returns></returns>
-    public async Task<AgentRunResponse> ExecuteCodeAsync(
+    public async Task<AgentResponse> ExecuteCodeAsync(
         string userInput,
         CancellationToken cancellationToken)
     {
@@ -74,25 +71,5 @@ public class CodeAgent
             cancellationToken: cancellationToken);
 
         return response;
-    }
-
-    private class StaticTokenCredential : TokenCredential
-    {
-        private readonly AccessToken _accessToken;
-
-        public StaticTokenCredential(AccessToken accessToken)
-        {
-            _accessToken = accessToken;
-        }
-
-        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken)
-        {
-            return _accessToken;
-        }
-
-        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken)
-        {
-            return new ValueTask<AccessToken>(_accessToken);
-        }
     }
 }
