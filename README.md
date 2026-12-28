@@ -38,10 +38,18 @@ If you like or are using this project to learn or start your solution, please gi
     dotnet add package Moedim.ACA.Sessions
 ```
 
+## Requirements
+
+- .NET 10 (`net10.0`). .NET 8 and .NET 9 support was dropped; both reach end of support on 2026-11-10.
+- An Azure Container Apps session pool (Python code interpreter) and its pool management endpoint.
+
 ## Projects
 
 - [`Moedim.ACA.Sessions`](./src/Moedim.ACA.Sessions) - actual library
+- [`Moedim.ACA.Sessions.Agents`](./src/Moedim.ACA.Sessions.Agents) - AI agent tools (Microsoft Agent Framework)
 - [`Moedim.ACA.Sessions.Example`](./src/Moedim.ACA.Sessions.Example/) - usage
+
+Shell, custom container and MCP support: planned.
 
 ## Configuration
 
@@ -52,40 +60,77 @@ appsettings.json
   "ACASessions": {
     "AzureTokenProvider": {
       "RefreshBeforeMinutes": 5,
-      "Scopes": [
-        "https://dynamicsessions.io/.default"
-      ]
+      "ManagedIdentityClientId": "<user-assigned-identity-client-id>"
     },
     "SessionsHttpClient": {
       "Endpoint": "https://{region}.dynamicsessions.io/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/sessionPools/{sessionPoolName}",
-      "ApiVersion": "2024-02-02-preview"
+      "ApiVersion": "2025-10-02-preview",
+      "Scopes": [
+        "https://dynamicsessions.io/.default"
+      ],
+      "ValidateIdentifiers": true
     }
   }
 }
 ```
 
+Omit `ManagedIdentityClientId` unless you use a user-assigned managed identity.
+`ValidateIdentifiers` requires session ids to match `^[A-Za-z0-9_-]{4,128}$`.
+
 ## 🔐 Authentication
 
-Azure RBAC Requirements
-Your application needs the following roles on the session pool:
-
-- Azure ContainerApps Session Executor
-- Contributor
-
-Using Azure CLI (Development)
+Assign only the **Azure ContainerApps Session Executor** role (`0fb8eba5-a2bb-4abe-b1c1-49dfad359bb0`), scoped to the session pool:
 
 ```bash
-az account get-access-token --resource https://dynamicsessions.io
+az role assignment create \
+  --assignee-object-id <principal-object-id> \
+  --assignee-principal-type ServicePrincipal \
+  --role 0fb8eba5-a2bb-4abe-b1c1-49dfad359bb0 \
+  --scope /subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.App/sessionPools/<session-pool-name>
+```
+
+Use `--assignee-principal-type User` for your own account during development.
+
+The library uses a `TokenCredential` registered in DI, otherwise `DefaultAzureCredential`. To pass your own:
+
+```csharp
+using Azure.Identity;
+
+services.AddACASessions(new ManagedIdentityCredential(
+    ManagedIdentityId.FromUserAssignedClientId("<client-id>")));
+```
+
+To get a token for manual REST calls:
+
+```bash
+az account get-access-token --resource https://dynamicsessions.io --query accessToken -o tsv
 ```
 
 ## 💻 Usage Examples
 
-Basic Code Execution
+### Basic code execution
 
 ```csharp
+using System.Text;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Moedim.ACA.Sessions;
+using Moedim.ACA.Sessions.Models;
 
 // Register all ACA Sessions services
-services.AddACASessions();
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddACASessions();
+builder.Services.AddScoped<DataAnalysisAgent>();
+using var host = builder.Build();
+
+// The application creates and owns the session id
+var sessionId = SessionIdentifier.NewId();
+
+using (var scope = host.Services.CreateScope())
+{
+    var agent = scope.ServiceProvider.GetRequiredService<DataAnalysisAgent>();
+    Console.WriteLine(await agent.AnalyzeDataAsync("a,b\n1,2", sessionId));
+}
 
 public class DataAnalysisAgent
 {
@@ -123,7 +168,6 @@ public class DataAnalysisAgent
             }
 
             # Create visualization
-            plt.figure(figsize=(10, 6))
             df.hist(bins=20, figsize=(12, 8))
             plt.suptitle('Data Distribution')
             plt.tight_layout()
@@ -140,8 +184,7 @@ public class DataAnalysisAgent
         var result = await _codeInterpreter.ExecuteAsync(new CodeExecutionRequest
         {
             SessionId = sessionId,
-            Code = analysisCode,
-            SanitizeInput = true
+            Code = analysisCode
         }, CancellationToken.None);
 
         return result.ToString();
@@ -149,6 +192,115 @@ public class DataAnalysisAgent
 }
 ```
 
+The snippets below assume an `ICodeInterpreter codeInterpreter`, an `ISessionManager sessionManager`, a `sessionId` and a `cancellationToken`.
+
+### Asynchronous execution
+
+```csharp
+var started = await codeInterpreter.ExecuteAsync(new CodeExecutionRequest
+{
+    SessionId = sessionId,
+    Code = "import time; time.sleep(60); print('done')",
+    CodeExecutionType = CodeExecutionType.Asynchronous,
+    TimeoutInSeconds = 120
+}, cancellationToken);
+
+// Polls every second (when pollInterval is null) until the status is terminal
+var finished = await codeInterpreter.WaitForExecutionAsync(sessionId, started.Id, null, cancellationToken);
+
+if (finished.Status == CodeExecutionStatus.Succeeded)
+{
+    Console.WriteLine(finished.Result?.StdOut);
+}
+```
+
+### Files in a subdirectory
+
+```csharp
+using System.Text;
+
+await codeInterpreter.UploadFileAsync(new FileUploadRequest
+{
+    SessionId = sessionId,
+    FileName = "data.csv",
+    FileContent = Encoding.UTF8.GetBytes("a,b\n1,2"),
+    Path = "reports"
+}, cancellationToken);
+
+var files = await codeInterpreter.ListFilesAsync(new FileListRequest
+{
+    SessionId = sessionId,
+    Path = "reports",
+    Recursive = true
+}, cancellationToken);
+
+await codeInterpreter.DeleteFileAsync(new FileDeleteRequest
+{
+    SessionId = sessionId,
+    RemoteFileName = "data.csv",
+    Path = "reports"
+}, cancellationToken);
+```
+
+### Session management
+
+```csharp
+SessionInfo session = await sessionManager.GetSessionAsync(sessionId, cancellationToken);
+
+await foreach (var item in sessionManager.ListSessionsAsync(cancellationToken))
+{
+    Console.WriteLine($"{item.Identifier} expires {item.ExpireAt}");
+}
+
+await sessionManager.DeleteSessionAsync(sessionId, cancellationToken);
+```
+
+### Error handling
+
+A non-success response throws `SessionsException`, which derives from `HttpRequestException`.
+
+```csharp
+try
+{
+    await codeInterpreter.ListFilesAsync(sessionId, cancellationToken);
+}
+catch (SessionsException ex)
+{
+    Console.WriteLine($"{ex.StatusCode} {ex.ErrorCode}: {ex.ErrorMessage} (request {ex.RequestId})");
+}
+```
+
+## Security
+
+- **The application owns session identifiers.** Anyone who knows an identifier in your pool can reach that session through your app. Never let an LLM or an end user choose it. Create one random id (`SessionIdentifier.NewId()`) per user or conversation and keep the mapping on the server.
+- **Agent tools are bound to one session.** The host supplies the id through `ICodeInterpreterPluginFactory.Create(sessionId)`. The plugin exposes only `ExecuteCode` and `ListFiles`, and neither takes a session id.
+
+  ```csharp
+  using Moedim.ACA.Sessions;
+  using Moedim.ACA.Sessions.Agents;
+
+  builder.Services.AddAIAgentsACASessions();
+  var app = builder.Build();
+
+  // The factory is scoped: resolve it from a scope, not from the root provider.
+  using var scope = app.Services.CreateScope();
+  var factory = scope.ServiceProvider.GetRequiredService<ICodeInterpreterPluginFactory>();
+  var plugin = factory.Create(SessionIdentifier.NewId());
+  var tools = plugin.AsAITools();
+  ```
+
+- **No host file system tools.** No tool reads or writes files on the machine running your application, so model output cannot choose host paths. CVE-2026-25592 in Semantic Kernel's `SessionsPythonPlugin` is the motivating example.
+
+## Limits
+
+- Code execution: at most 220 seconds (`TimeoutInSeconds`, default 100).
+- File upload: at most 128 MB.
+- Retries apply only to GET and other safe methods. Execute, upload and delete are never retried.
+- Resilience timeouts surface as Polly `TimeoutRejectedException`, not `TaskCanceledException`.
+- `SanitizeInput` also applies to `InlineBase64` code; set `SanitizeInput = false` for base64 input.
+
 ## References
 
 - [Serverless code interpreter sessions in Azure Container Apps](https://learn.microsoft.com/en-us/azure/container-apps/sessions-code-interpreter)
+- [Data-plane REST reference](https://learn.microsoft.com/rest/api/data-plane/containerapps/)
+- [Use sessions in Azure Container Apps](https://learn.microsoft.com/azure/container-apps/sessions-usage)
