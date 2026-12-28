@@ -68,7 +68,7 @@ public class SessionsHttpClientTests
 
         using var httpClient = new HttpClient(handlerMock.Object);
         var client = CreateClient(httpClient);
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync(HttpMethod.Get, "sessions", "session1", CancellationToken.None));
+        await Assert.ThrowsAsync<SessionsException>(() => client.SendAsync(HttpMethod.Get, "sessions", "session1", CancellationToken.None));
     }
 
     [Fact(DisplayName = "AddHeadersAsync_WithTokenProvider_AddsAuthorizationHeader")]

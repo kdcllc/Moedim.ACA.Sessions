@@ -1,0 +1,11 @@
+{
+    "sessions": [
+        {
+            "identifier": "<session-id>",
+            "etag": "<etag>",
+            "createdAt": "2026-12-28T15:00:00Z",
+            "lastAccessedAt": "2026-12-28T15:05:00Z",
+            "expireAt": "2026-12-28T16:05:00Z"
+        }
+    ]
+}

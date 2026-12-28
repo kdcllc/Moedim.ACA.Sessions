@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Moedim.ACA.Sessions.Options;
 
 /// <summary>
@@ -22,7 +24,18 @@ public sealed class SessionsHttpClientOptions
     /// <summary>
     /// The API version to use when communicating with the Python execution service.
     /// </summary>
-    public string ApiVersion { get; set; } = "2024-10-02-preview";
+    public string ApiVersion { get; set; } = "2025-10-02-preview";
+
+    /// <summary>
+    /// The token scopes requested for the sessions endpoint.
+    /// </summary>
+    [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "Bound from configuration and passed to the token provider.")]
+    public string[] Scopes { get; set; } = ["https://dynamicsessions.io/.default"];
+
+    /// <summary>
+    /// Whether session identifiers are validated with <see cref="SessionIdentifier"/> before a request is sent.
+    /// </summary>
+    public bool ValidateIdentifiers { get; set; } = true;
 
     /// <summary>
     /// Get the base endpoint for the Python execution service.

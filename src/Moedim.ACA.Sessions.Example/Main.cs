@@ -2,10 +2,9 @@
 using Moedim.ACA.Sessions.Example;
 using Moedim.ACA.Sessions.Models;
 
-internal sealed class Main(
+internal sealed partial class Main(
     IServiceProvider serviceProvider,
     ICodeInterpreter codeInterpreter,
-    IAzureTokenProvider azureTokenProvider,
     IHostApplicationLifetime applicationLifetime,
     IConfiguration configuration,
     ILogger<Main> logger) : IMain
@@ -13,7 +12,6 @@ internal sealed class Main(
     private readonly ILogger<Main> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private readonly IServiceProvider _serviceProvider = serviceProvider;
     private readonly ICodeInterpreter _codeInterpreter = codeInterpreter ?? throw new ArgumentNullException(nameof(codeInterpreter));
-    private readonly IAzureTokenProvider _azureTokenProvider = azureTokenProvider ?? throw new ArgumentNullException(nameof(azureTokenProvider));
     private readonly IHostApplicationLifetime _applicationLifetime = applicationLifetime ?? throw new ArgumentNullException(nameof(applicationLifetime));
 
     public IConfiguration Configuration { get; set; } = configuration ?? throw new ArgumentNullException(nameof(configuration));
@@ -31,8 +29,6 @@ internal sealed class Main(
 
         await RunAgentAsync(cancellationToken);
 
-        // await GetTokenProviderAsync(cancellationToken);
-
         // await HelloWorldAsync(sessionId, cancellationToken);
 
         // await CreatePythonDeps(sessionId, cancellationToken);
@@ -45,24 +41,56 @@ internal sealed class Main(
         return 0;
     }
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent response: {Response}")]
+    private static partial void LogAgentResponse(ILogger logger, string response);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Files in session {SessionId}: {FileList}")]
+    private static partial void LogFiles(ILogger logger, string sessionId, string fileList);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Downloading installed_packages.json from session {SessionId}")]
+    private static partial void LogDownloading(ILogger logger, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Downloaded file content: {FileContent}")]
+    private static partial void LogDownloaded(ILogger logger, string fileContent);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Uploading file {LocalFilePath} to session {SessionId}")]
+    private static partial void LogUploading(ILogger logger, string localFilePath, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Uploaded file {FullPath}")]
+    private static partial void LogUploaded(ILogger logger, string fullPath);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Executing {Name} code in session {SessionId}")]
+    private static partial void LogExecuting(ILogger logger, string name, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Execution result for {Name} code: {Result}")]
+    private static partial void LogExecuted(ILogger logger, string name, CodeExecutionResult result);
+
     private async Task RunAgentAsync(CancellationToken cancellationToken)
     {
         var agent = _serviceProvider.GetRequiredService<CodeAgent>();
         var userInput = "Write a Python function that returns the Fibonacci sequence up to n. and only return a result of the execution of the code";
         var response = await agent.ExecuteCodeAsync(userInput, cancellationToken);
 
-        _logger.LogInformation("Agent response: {Response}", response.ToString());
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var text = response.ToString();
+            LogAgentResponse(_logger, text);
+        }
     }
 
     private async Task ListFilesAsync(string sessionId, CancellationToken cancellationToken)
     {
         var fileList = await _codeInterpreter.ListFilesAsync(sessionId, cancellationToken);
-        _logger.LogInformation("Files in session {SessionId}: {FileList}", sessionId, string.Join(", ", fileList.Select(f => f.Name)));
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var names = string.Join(", ", fileList.Select(f => f.Name));
+            LogFiles(_logger, sessionId, names);
+        }
     }
 
     private async Task DownloadFileAsync(string sessionId, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Downloading installed_packages.json from session {SessionId}", sessionId);
+        LogDownloading(_logger, sessionId);
         var downloadedFile = await _codeInterpreter.DownloadFileAsync(
             new FileDownloadRequest
             {
@@ -72,14 +100,14 @@ internal sealed class Main(
             cancellationToken);
 
         var fileContent = System.Text.Encoding.UTF8.GetString(downloadedFile.FileContents);
-        _logger.LogInformation("Downloaded file content: {FileContent}", fileContent);
+        LogDownloaded(_logger, fileContent);
     }
 
     private async Task UploadFileAsync(string sessionId, CancellationToken cancellationToken)
     {
         // upload a file
         var localFilePath = "README.md";
-        _logger.LogInformation("Uploading file {LocalFilePath} to session {SessionId}", localFilePath, sessionId);
+        LogUploading(_logger, localFilePath, sessionId);
         var fileUploadContent = await File.ReadAllBytesAsync(localFilePath, cancellationToken);
         var uploadResult = await _codeInterpreter.UploadFileAsync(
             new FileUploadRequest
@@ -90,14 +118,7 @@ internal sealed class Main(
             },
             cancellationToken);
 
-        _logger.LogInformation("Upload result: {UploadResult}", uploadResult.FileMetadata);
-    }
-
-    private async Task GetTokenProviderAsync(CancellationToken cancellationToken)
-    {
-        var defaultScopes = new[] { "https://dynamicsessions.io/.default" };
-        var accessToken = await _azureTokenProvider.GetTokenAsync(scopes: defaultScopes, cancellationToken: cancellationToken);
-        _logger.LogInformation("Acquired token: {Token}, expires at: {ExpiresOn}", accessToken.Token, accessToken.ExpiresOn);
+        LogUploaded(_logger, uploadResult.FileMetadata.FullPath);
     }
 
     private async Task CreatePythonDeps(string sessionId, CancellationToken cancellationToken)
@@ -109,9 +130,9 @@ internal sealed class Main(
             SanitizeInput = true
         };
 
-        _logger.LogInformation("Executing List All Installed Packages code in session {SessionId}", sessionId);
+        LogExecuting(_logger, "List All Installed Packages", sessionId);
         var listPackagesResult = await _codeInterpreter.ExecuteAsync(getInstalledPackagesRequest, cancellationToken);
-        _logger.LogInformation("Execution result for List All Installed Packages code: {Result}", listPackagesResult.ToString());
+        LogExecuted(_logger, "List All Installed Packages", listPackagesResult);
     }
 
     private async Task HelloWorldAsync(string sessionId, CancellationToken cancellationToken)
@@ -123,8 +144,8 @@ internal sealed class Main(
             SanitizeInput = true
         };
 
-        _logger.LogInformation("Executing Hello World code in session {SessionId}", sessionId);
+        LogExecuting(_logger, "Hello World", sessionId);
         var result = await _codeInterpreter.ExecuteAsync(helloWorldRequest, cancellationToken);
-        _logger.LogInformation("Execution result for Hello World code: {Result}", result.ToString());
+        LogExecuted(_logger, "Hello World", result);
     }
 }

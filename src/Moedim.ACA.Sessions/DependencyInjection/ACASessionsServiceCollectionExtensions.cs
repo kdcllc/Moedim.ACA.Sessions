@@ -1,5 +1,7 @@
+using Azure.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moedim.ACA.Sessions;
@@ -24,6 +26,34 @@ public static class ACASessionsServiceCollectionExtensions
         services.AddCodeInterpreter();
         services.AddSessionsHttpClient();
         services.AddAzureTokenProvider();
+        services.AddSessionManager();
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the ACA Sessions services and authenticates with the supplied credential.
+    /// </summary>
+    /// <param name="services">The IServiceCollection to add the services to.</param>
+    /// <param name="credential">The credential used to acquire tokens.</param>
+    /// <returns>The updated IServiceCollection.</returns>
+    public static IServiceCollection AddACASessions(
+        this IServiceCollection services,
+        TokenCredential credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+
+        services.AddSingleton(credential);
+        return services.AddACASessions();
+    }
+
+    /// <summary>
+    /// Adds the SessionManager service to the specified IServiceCollection.
+    /// </summary>
+    /// <param name="services">The IServiceCollection to add the service to.</param>
+    /// <returns>The updated IServiceCollection.</returns>
+    public static IServiceCollection AddSessionManager(this IServiceCollection services)
+    {
+        services.TryAddScoped<ISessionManager, SessionManager>();
         return services;
     }
 
@@ -55,13 +85,20 @@ public static class ACASessionsServiceCollectionExtensions
                 {
                     settings.RefreshBeforeMinutes = refreshBeforeMinutes;
                 }
+
+                if (section["ManagedIdentityClientId"] is string clientId && !string.IsNullOrEmpty(clientId))
+                {
+                    settings.ManagedIdentityClientId = clientId;
+                }
             });
 
         services.TryAddSingleton<IAzureTokenProvider>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<AzureTokenProviderOptions>>();
             var logger = sp.GetRequiredService<ILogger<AzureTokenProvider>>();
-            return new AzureTokenProvider(options, logger);
+            return sp.GetService<TokenCredential>() is { } credential
+                ? new AzureTokenProvider(options, logger, credential)
+                : new AzureTokenProvider(options, logger);
         });
 
         return services;
@@ -74,7 +111,22 @@ public static class ACASessionsServiceCollectionExtensions
     /// <returns>The updated IServiceCollection.</returns>
     public static IServiceCollection AddSessionsHttpClient(this IServiceCollection services)
     {
-        services.AddHttpClient<ISessionsHttpClient, SessionsHttpClient>();
+        // A second resilience handler would multiply the retries, so the client is configured once.
+        if (!services.Any(d => d.ServiceType == typeof(SessionsHttpClientMarker)))
+        {
+            services.AddSingleton<SessionsHttpClientMarker>();
+
+            // The resilience pipeline owns the timeouts: an execution may run for up to 220 seconds,
+            // which is longer than both the HttpClient and the standard handler defaults.
+            services.AddHttpClient<ISessionsHttpClient, SessionsHttpClient>(client => client.Timeout = Timeout.InfiniteTimeSpan)
+                .AddStandardResilienceHandler(options =>
+                {
+                    options.Retry.DisableForUnsafeHttpMethods();
+                    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(240);
+                    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(300);
+                    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(480);
+                });
+        }
 
         services.AddOptions<SessionsHttpClientOptions>()
             .Configure<IConfiguration>((settings, configuration) =>
@@ -91,8 +143,27 @@ public static class ACASessionsServiceCollectionExtensions
                 {
                     settings.ApiVersion = apiVersion;
                 }
+
+                var scopes = section.GetSection("Scopes").GetChildren()
+                    .Select(child => child.Value)
+                    .OfType<string>()
+                    .Where(scope => !string.IsNullOrWhiteSpace(scope))
+                    .ToArray();
+                if (scopes.Length > 0)
+                {
+                    settings.Scopes = scopes;
+                }
+
+                if (bool.TryParse(section["ValidateIdentifiers"], out var validateIdentifiers))
+                {
+                    settings.ValidateIdentifiers = validateIdentifiers;
+                }
             });
 
         return services;
+    }
+
+    private sealed class SessionsHttpClientMarker
+    {
     }
 }

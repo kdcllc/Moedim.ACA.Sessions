@@ -26,23 +26,44 @@ internal sealed class CodeExecutionProperties
     /// Code input type.
     /// </summary>
     [JsonPropertyName("codeInputType")]
-    public CodeInputType CodeInputType { get; } = CodeInputType.Inline;
+    public CodeInputType CodeInputType { get; }
 
     /// <summary>
     /// Code execution type.
     /// </summary>
     [JsonPropertyName("executionType")]
-    public CodeExecutionType CodeExecutionType { get; } = CodeExecutionType.Synchronous;
+    public CodeExecutionType CodeExecutionType { get; }
 
     /// <summary>
     /// Timeout in seconds for the code execution.
     /// </summary>
     [JsonPropertyName("timeoutInSeconds")]
-    public int TimeoutInSeconds { get; } = 100;
+    public int TimeoutInSeconds { get; }
 
     /// <summary>
-    /// The Python code to execute.
+    /// The code to execute.
     /// </summary>
     [JsonPropertyName("code")]
     public string PythonCode { get; }
+
+    /// <summary>
+    /// Maximum length of the output streams.
+    /// </summary>
+    [JsonPropertyName("outputStreamsMaxLength")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OutputStreamsMaxLength { get; init; }
+
+    /// <summary>
+    /// Whether to return the result in Jupyter format.
+    /// </summary>
+    [JsonPropertyName("returnJupyterFormatExecutionResult")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ReturnJupyterFormatExecutionResult { get; init; }
+
+    /// <summary>
+    /// Whether to run on an empty kernel.
+    /// </summary>
+    [JsonPropertyName("useEmptyKernel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? UseEmptyKernel { get; init; }
 }

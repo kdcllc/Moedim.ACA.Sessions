@@ -44,14 +44,16 @@ internal class AzureTokenProvider : IAzureTokenProvider
     {
         ArgumentNullException.ThrowIfNull(options);
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _credential = new DefaultAzureCredential();
+        _credential = new DefaultAzureCredential(new DefaultAzureCredentialOptions
+        {
+            ManagedIdentityClientId = options.Value.ManagedIdentityClientId
+        });
         _refreshBefore = TimeSpan.FromMinutes(options.Value.RefreshBeforeMinutes);
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AzureTokenProvider"/> class using
-    /// a custom <see cref="TokenCredential"/>. This constructor is intended for
-    /// testing scenarios where a fake credential is provided.
+    /// a custom <see cref="TokenCredential"/>, such as one registered in DI.
     /// </summary>
     /// <param name="options">The options controlling refresh behavior.</param>
     /// <param name="logger">The logger instance.</param>

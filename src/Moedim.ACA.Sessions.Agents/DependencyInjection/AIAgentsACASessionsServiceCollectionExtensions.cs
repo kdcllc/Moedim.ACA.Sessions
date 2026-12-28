@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moedim.ACA.Sessions.Agents;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -8,7 +9,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class AIAgentsACASessionsServiceCollectionExtensions
 {
     /// <summary>
-    /// Adds the ACA Sessions services and AI Agent plugins to the specified IServiceCollection.
+    /// Adds the ACA Sessions services and AI Agent plugin factory to the specified IServiceCollection.
     /// </summary>
     /// <param name="services"></param>
     /// <returns></returns>
@@ -17,7 +18,7 @@ public static class AIAgentsACASessionsServiceCollectionExtensions
     {
         services.AddACASessions();
 
-        services.AddScoped<CodeInterpreterPlugin>();
+        services.TryAddScoped<ICodeInterpreterPluginFactory, CodeInterpreterPluginFactory>();
 
         return services;
     }

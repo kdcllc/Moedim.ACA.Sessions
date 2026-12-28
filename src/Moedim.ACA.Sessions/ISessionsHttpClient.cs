@@ -7,18 +7,12 @@ namespace Moedim.ACA.Sessions;
 public interface ISessionsHttpClient
 {
     /// <summary>
-    /// Sends an HTTP request to the specified path and verifies the response is successful.
+    /// Sends a request to the sessions service and verifies the response is successful.
     /// </summary>
-    /// <param name="method"></param>
-    /// <param name="path"></param>
-    /// <param name="sessionId"></param>
-    /// <param name="cancellationToken"></param>
-    /// <param name="httpContent"></param>
-    /// <returns></returns>
-    Task<HttpResponseMessage> SendAsync(
-        HttpMethod method,
-        string path,
-        string sessionId,
-        CancellationToken cancellationToken,
-        HttpContent? httpContent = null);
+    /// <param name="request">The request to send.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The successful response. The caller disposes it.</returns>
+    /// <exception cref="SessionsException">The service returned a non-success status code.</exception>
+    /// <exception cref="InvalidOperationException">The request points to a host other than the configured endpoint.</exception>
+    Task<HttpResponseMessage> SendAsync(SessionsRequest request, CancellationToken cancellationToken);
 }

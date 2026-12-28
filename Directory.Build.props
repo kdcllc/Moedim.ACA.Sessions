@@ -18,10 +18,10 @@
         <Nullable>enable</Nullable>
         <NoWarn>$(NoWarn);NU5128;SA1206;SA1000;SA1010;SA1009;</NoWarn>
         <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-        <ProjectsCoreTargetFrameworks>net9.0;net8.0</ProjectsCoreTargetFrameworks>
-        <ProjectsDebugCoreTargetFrameworks>net9.0</ProjectsDebugCoreTargetFrameworks>
-        <ProjectsTargetFrameworks>net9.0;net8.0;</ProjectsTargetFrameworks>
-        <ProjectsDebugTargetFrameworks>net9.0;</ProjectsDebugTargetFrameworks>
+        <ProjectsCoreTargetFrameworks>net10.0</ProjectsCoreTargetFrameworks>
+        <ProjectsDebugCoreTargetFrameworks>net10.0</ProjectsDebugCoreTargetFrameworks>
+        <ProjectsTargetFrameworks>net10.0;</ProjectsTargetFrameworks>
+        <ProjectsDebugTargetFrameworks>net10.0;</ProjectsDebugTargetFrameworks>
         <IsAotCompatible Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net7.0'))">true</IsAotCompatible>
         <Configurations>Debug;Release;Publish</Configurations>
     </PropertyGroup>
