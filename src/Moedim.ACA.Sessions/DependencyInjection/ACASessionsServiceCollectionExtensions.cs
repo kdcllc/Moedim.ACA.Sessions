@@ -24,6 +24,7 @@ public static class ACASessionsServiceCollectionExtensions
         this IServiceCollection services)
     {
         services.AddCodeInterpreter();
+        services.AddShellInterpreter();
         services.AddSessionsHttpClient();
         services.AddAzureTokenProvider();
         services.AddSessionManager();
@@ -65,6 +66,66 @@ public static class ACASessionsServiceCollectionExtensions
     public static IServiceCollection AddCodeInterpreter(this IServiceCollection services)
     {
         services.TryAddScoped<ICodeInterpreter, CodeInterpreter>();
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the ShellInterpreter service, which runs commands in shell session pools. It needs
+    /// <see cref="AddSessionsHttpClient"/>; <c>AddACASessions</c> registers both.
+    /// </summary>
+    /// <param name="services">The IServiceCollection to add the service to.</param>
+    /// <returns>The updated IServiceCollection.</returns>
+    public static IServiceCollection AddShellInterpreter(this IServiceCollection services)
+    {
+        services.TryAddScoped<IShellInterpreter, ShellInterpreter>();
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the client for custom container session pools, its options bound from <c>ACASessions:CustomContainer</c>
+    /// and the Azure token provider. <c>AddACASessions</c> does not call this: these pools have their own endpoint.
+    /// </summary>
+    /// <param name="services">The IServiceCollection to add the services to.</param>
+    /// <returns>The updated IServiceCollection.</returns>
+    public static IServiceCollection AddACASessionsCustomContainer(this IServiceCollection services)
+    {
+        services.AddAzureTokenProvider();
+
+        if (!services.Any(d => d.ServiceType == typeof(CustomContainerSessionClientMarker)))
+        {
+            services.AddSingleton<CustomContainerSessionClientMarker>();
+            AddResilientTimeouts(services.AddHttpClient<ICustomContainerSessionClient, CustomContainerSessionClient>(
+                client => client.Timeout = Timeout.InfiniteTimeSpan)
+                .ConfigurePrimaryHttpMessageHandler((handler, _) => DisableRedirects(handler)));
+        }
+
+        services.AddOptions<CustomContainerSessionOptions>()
+            .Configure<IConfiguration>((settings, configuration) =>
+            {
+                var section = configuration.GetSection("ACASessions:CustomContainer");
+
+                // Assign properties explicitly to avoid Bind issues
+                if (Uri.TryCreate(section["Endpoint"], UriKind.Absolute, out var endpoint))
+                {
+                    settings.Endpoint = endpoint;
+                }
+
+                if (section["ManagementApiVersion"] is string apiVersion && !string.IsNullOrEmpty(apiVersion))
+                {
+                    settings.ManagementApiVersion = apiVersion;
+                }
+
+                if (ReadScopes(section) is { Length: > 0 } scopes)
+                {
+                    settings.Scopes = scopes;
+                }
+
+                if (bool.TryParse(section["ValidateIdentifiers"], out var validateIdentifiers))
+                {
+                    settings.ValidateIdentifiers = validateIdentifiers;
+                }
+            });
+
         return services;
     }
 
@@ -116,16 +177,9 @@ public static class ACASessionsServiceCollectionExtensions
         {
             services.AddSingleton<SessionsHttpClientMarker>();
 
-            // The resilience pipeline owns the timeouts: an execution may run for up to 220 seconds,
-            // which is longer than both the HttpClient and the standard handler defaults.
-            services.AddHttpClient<ISessionsHttpClient, SessionsHttpClient>(client => client.Timeout = Timeout.InfiniteTimeSpan)
-                .AddStandardResilienceHandler(options =>
-                {
-                    options.Retry.DisableForUnsafeHttpMethods();
-                    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(240);
-                    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(300);
-                    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(480);
-                });
+            AddResilientTimeouts(services.AddHttpClient<ISessionsHttpClient, SessionsHttpClient>(
+                client => client.Timeout = Timeout.InfiniteTimeSpan)
+                .ConfigurePrimaryHttpMessageHandler((handler, _) => DisableRedirects(handler)));
         }
 
         services.AddOptions<SessionsHttpClientOptions>()
@@ -144,12 +198,7 @@ public static class ACASessionsServiceCollectionExtensions
                     settings.ApiVersion = apiVersion;
                 }
 
-                var scopes = section.GetSection("Scopes").GetChildren()
-                    .Select(child => child.Value)
-                    .OfType<string>()
-                    .Where(scope => !string.IsNullOrWhiteSpace(scope))
-                    .ToArray();
-                if (scopes.Length > 0)
+                if (ReadScopes(section) is { Length: > 0 } scopes)
                 {
                     settings.Scopes = scopes;
                 }
@@ -163,7 +212,45 @@ public static class ACASessionsServiceCollectionExtensions
         return services;
     }
 
+    // Redirects are not followed: a followed 307 replays the body and caller headers to whatever host it names,
+    // and drops the token and identifier even on the same host. The 3xx response goes back to the caller.
+    // The resilience pipeline owns the timeouts: an execution may run for up to 220 seconds,
+    // which is longer than both the HttpClient and the standard handler defaults.
+    private static void AddResilientTimeouts(IHttpClientBuilder builder)
+        => builder.AddStandardResilienceHandler(options =>
+        {
+            options.Retry.DisableForUnsafeHttpMethods();
+            options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(240);
+            options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(300);
+            options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(480);
+        });
+
+    // Adjusts the handler in place, so a primary handler supplied by the application is kept, not replaced.
+    private static void DisableRedirects(HttpMessageHandler handler)
+    {
+        switch (handler)
+        {
+            case SocketsHttpHandler sockets:
+                sockets.AllowAutoRedirect = false;
+                break;
+            case HttpClientHandler client:
+                client.AllowAutoRedirect = false;
+                break;
+        }
+    }
+
+    private static string[] ReadScopes(IConfigurationSection section)
+        => section.GetSection("Scopes").GetChildren()
+            .Select(child => child.Value)
+            .OfType<string>()
+            .Where(scope => !string.IsNullOrWhiteSpace(scope))
+            .ToArray();
+
     private sealed class SessionsHttpClientMarker
+    {
+    }
+
+    private sealed class CustomContainerSessionClientMarker
     {
     }
 }

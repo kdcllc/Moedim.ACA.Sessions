@@ -10,6 +10,7 @@
 		<PackageReference Include="Bet.Extensions.Templating.Console" />
 		<PackageReference Include="Microsoft.Extensions.Hosting" />
 		<PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" />
+		<PackageReference Include="ModelContextProtocol.Core" />
 	</ItemGroup>
 
 	<ItemGroup>

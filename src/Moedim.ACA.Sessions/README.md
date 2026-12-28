@@ -10,8 +10,8 @@ Moedim.ACA.Sessions is a .NET library designed to simplify secure code execution
 - Session get, list and delete (`ISessionManager`)
 - Microsoft Entra authentication with `DefaultAzureCredential` or your own `TokenCredential`
 - Typed errors (`SessionsException` with `StatusCode` and `ErrorCode`)
-
-Shell, custom container and MCP support: planned.
+- Shell session pools (preview) with `IShellInterpreter` ([docs](https://github.com/kdcllc/Moedim.ACA.Sessions#shell-session-pools-preview))
+- Custom container session pools with `ICustomContainerSessionClient` ([docs](https://github.com/kdcllc/Moedim.ACA.Sessions#custom-container-session-pools))
 
 ## Requirements
 

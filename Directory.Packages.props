@@ -28,6 +28,7 @@
         <PackageVersion Include="Microsoft.Agents.AI.OpenAI" Version="1.29.0" />
         <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
         <PackageVersion Include="Azure.AI.OpenAI" Version="2.1.0" />
+        <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
     </ItemGroup>
 
     <ItemGroup Label="Transitive vulnerability pins">

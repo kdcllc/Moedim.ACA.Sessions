@@ -331,6 +331,9 @@ public sealed class WireFormatTests : IDisposable
     [InlineData("files/../../x")]
     [InlineData("files/%2e%2e/x")]
     [InlineData("files\\..\\x")]
+    [InlineData(".. ")]
+    [InlineData("x/.. ")]
+    [InlineData(" ../x")]
     public async Task SendAsync_WithEscapingPath_ThrowsWithoutSendingTheToken(string path)
     {
         var client = Client;
