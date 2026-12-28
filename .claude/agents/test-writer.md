@@ -1,7 +1,7 @@
 ---
 name: test-writer
 description: Orchestration-kit agent — spawn only from the /feature, /research or /align-docs workflow, never for ordinary work. Coverage-obsessed test writer for Moedim.ACA.Sessions. Launch for the dedicated test task of a goal, with the list of implemented modules/functions. Writes outcome-verifying tests with all external services mocked.
-model: claude-sonnet-5-6
+model: claude-sonnet-5-5
 effort: medium
 ---
 
