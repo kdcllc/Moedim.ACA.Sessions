@@ -29,6 +29,8 @@ internal sealed partial class Main(
 
         await RunAgentAsync(cancellationToken);
 
+        await RunMcpAgentAsync(cancellationToken);
+
         // await HelloWorldAsync(sessionId, cancellationToken);
 
         // await CreatePythonDeps(sessionId, cancellationToken);
@@ -43,6 +45,9 @@ internal sealed partial class Main(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent response: {Response}")]
     private static partial void LogAgentResponse(ILogger logger, string response);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Skipping the MCP agent: set AcaMcp:Endpoint and AcaMcp:ApiKey to enable it")]
+    private static partial void LogMcpSkipped(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Files in session {SessionId}: {FileList}")]
     private static partial void LogFiles(ILogger logger, string sessionId, string fileList);
@@ -69,6 +74,25 @@ internal sealed partial class Main(
     {
         var agent = _serviceProvider.GetRequiredService<CodeAgent>();
         var userInput = "Write a Python function that returns the Fibonacci sequence up to n. and only return a result of the execution of the code";
+        var response = await agent.ExecuteCodeAsync(userInput, cancellationToken);
+
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            var text = response.ToString();
+            LogAgentResponse(_logger, text);
+        }
+    }
+
+    private async Task RunMcpAgentAsync(CancellationToken cancellationToken)
+    {
+        if (!McpCodeAgent.IsConfigured(Configuration))
+        {
+            LogMcpSkipped(_logger);
+            return;
+        }
+
+        await using var agent = await McpCodeAgent.CreateAsync(_serviceProvider, cancellationToken);
+        var userInput = "Use Python to compute the first 10 Fibonacci numbers and only return the result of the execution";
         var response = await agent.ExecuteCodeAsync(userInput, cancellationToken);
 
         if (_logger.IsEnabled(LogLevel.Information))

@@ -20,40 +20,22 @@ internal sealed class CodeAgent
     /// <param name="serviceProvider"></param>
     public CodeAgent(IServiceProvider serviceProvider)
     {
-        var config = serviceProvider.GetRequiredService<IConfiguration>();
         var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
-
-        var endpoint = config["AzureOpenAI:Endpoint"];
-        if (string.IsNullOrWhiteSpace(endpoint))
-        {
-            throw new InvalidOperationException("AzureOpenAI:Endpoint configuration is missing.");
-        }
-
-        var deploymentName = config["AzureOpenAI:DeploymentName"];
-        if (string.IsNullOrWhiteSpace(deploymentName))
-        {
-            throw new InvalidOperationException("AzureOpenAI:DeploymentName configuration is missing.");
-        }
-
-        var credential = serviceProvider.GetService<TokenCredential>() ?? new DefaultAzureCredential();
+        var chatClient = CreateChatClient(serviceProvider);
 
         // One session per agent instance; the host picks it, never the model.
         var plugin = serviceProvider.GetRequiredService<ICodeInterpreterPluginFactory>()
             .Create(SessionIdentifier.NewId());
 
-        _agent = new AzureOpenAIClient(
-            new Uri(endpoint),
-            credential)
-            .GetChatClient(deploymentName)
-            .AsAIAgent(
-                instructions: @"
+        _agent = chatClient.AsAIAgent(
+            instructions: @"
                 You are a code execution agent that can run Python code snippets using the Code Interpreter service.
                 Always use the provided tools to execute code and to list files.
                 When code requires creation of files use the following path `/mnt/data` for creation.",
-                name: "CodeExecutionAgent",
-                tools: [.. plugin.AsAITools()],
-                loggerFactory: loggerFactory,
-                services: serviceProvider);
+            name: "CodeExecutionAgent",
+            tools: [.. plugin.AsAITools()],
+            loggerFactory: loggerFactory,
+            services: serviceProvider);
     }
 
     /// <summary>
@@ -71,5 +53,32 @@ internal sealed class CodeAgent
             cancellationToken: cancellationToken);
 
         return response;
+    }
+
+    /// <summary>
+    /// Creates the Azure OpenAI chat client used by the example agents.
+    /// </summary>
+    /// <param name="serviceProvider"></param>
+    /// <returns></returns>
+    internal static ChatClient CreateChatClient(IServiceProvider serviceProvider)
+    {
+        var config = serviceProvider.GetRequiredService<IConfiguration>();
+
+        var endpoint = config["AzureOpenAI:Endpoint"];
+        if (string.IsNullOrWhiteSpace(endpoint))
+        {
+            throw new InvalidOperationException("AzureOpenAI:Endpoint configuration is missing.");
+        }
+
+        var deploymentName = config["AzureOpenAI:DeploymentName"];
+        if (string.IsNullOrWhiteSpace(deploymentName))
+        {
+            throw new InvalidOperationException("AzureOpenAI:DeploymentName configuration is missing.");
+        }
+
+        var credential = serviceProvider.GetService<TokenCredential>() ?? new DefaultAzureCredential();
+
+        return new AzureOpenAIClient(new Uri(endpoint), credential)
+            .GetChatClient(deploymentName);
     }
 }
