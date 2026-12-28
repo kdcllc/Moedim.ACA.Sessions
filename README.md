@@ -49,7 +49,170 @@ If you like or are using this project to learn or start your solution, please gi
 - [`Moedim.ACA.Sessions.Agents`](./src/Moedim.ACA.Sessions.Agents) - AI agent tools (Microsoft Agent Framework)
 - [`Moedim.ACA.Sessions.Example`](./src/Moedim.ACA.Sessions.Example/) - usage
 
-Shell, custom container and MCP support: planned.
+## Shell session pools (preview)
+
+For session pools of type `Shell`, point `ACASessions:SessionsHttpClient:Endpoint` at the shell pool and use `IShellInterpreter`. `AddACASessions()` registers it (or call `AddShellInterpreter()` next to the other registrations).
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Moedim.ACA.Sessions;
+using Moedim.ACA.Sessions.Models;
+
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddACASessions();
+using var host = builder.Build();
+
+// IShellInterpreter is scoped: resolve it from a scope
+using var scope = host.Services.CreateScope();
+var shell = scope.ServiceProvider.GetRequiredService<IShellInterpreter>();
+var sessionId = SessionIdentifier.NewId();
+
+// A command line run in Bash, with optional standard input
+var result = await shell.ExecuteAsync(new ShellExecutionRequest
+{
+    SessionId = sessionId,
+    ShellCommand = "tr a-z A-Z",
+    Stdin = "hello",
+    TimeoutInSeconds = 60
+}, CancellationToken.None);
+
+Console.WriteLine($"{result.ExitCode} {result.Succeeded} {result.StdOut} {result.StdErr}");
+
+// A program and its arguments
+var listing = await shell.ExecuteAsync(new ShellExecutionRequest
+{
+    SessionId = sessionId,
+    ExecCommandAndArgs = ["ls", "-la", "/mnt/data"]
+}, CancellationToken.None);
+
+Console.WriteLine(listing.StdOut);
+```
+
+- Set exactly one of `ShellCommand` and `ExecCommandAndArgs`.
+- A non-zero exit code does not throw. Check `ExitCode` or `Succeeded` (`ExitCode == 0`).
+- The file APIs of `ICodeInterpreter` (upload, list, download, delete) work the same with shell pools.
+- The client stops waiting for an attempt after 240 seconds, so a `TimeoutInSeconds` above about 230 is not supported by this client yet. Server examples use 600.
+
+## Custom container session pools
+
+A custom container pool forwards your HTTP requests to your own container. Its endpoint has the form `https://{pool}.{environmentId}.{region}.azurecontainerapps.io`. It uses the same Entra token and **Azure ContainerApps Session Executor** role.
+
+```json
+{
+  "ACASessions": {
+    "CustomContainer": {
+      "Endpoint": "https://{pool}.{environmentId}.{region}.azurecontainerapps.io",
+      "ManagementApiVersion": "2025-02-02-preview",
+      "Scopes": [ "https://dynamicsessions.io/.default" ],
+      "ValidateIdentifiers": true
+    }
+  }
+}
+```
+
+`AddACASessions()` does not register this client; call `AddACASessionsCustomContainer()`.
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Moedim.ACA.Sessions;
+using Moedim.ACA.Sessions.Models;
+
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddACASessionsCustomContainer();
+using var host = builder.Build();
+
+using var scope = host.Services.CreateScope();
+var client = scope.ServiceProvider.GetRequiredService<ICustomContainerSessionClient>();
+var sessionId = SessionIdentifier.NewId();
+
+// Pass-through: a relative path on your container
+using var request = new HttpRequestMessage(HttpMethod.Get, "api/health?verbose=true");
+using var response = await client.SendAsync(sessionId, request, CancellationToken.None);
+
+Console.WriteLine($"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+
+// Session lifecycle
+SessionInfo session = await client.GetSessionAsync(sessionId, CancellationToken.None);
+
+await foreach (var item in client.ListSessionsAsync())
+{
+    Console.WriteLine($"{item.Identifier} expires {item.ExpireAt}");
+}
+
+await client.StopSessionAsync(sessionId, CancellationToken.None);
+```
+
+- `SendAsync` accepts a relative path only (no leading `/`, no `..`). The client adds `identifier` and the bearer token; do not set `identifier` yourself.
+- A non-success status code from `SendAsync` is not thrown. The caller checks and disposes the response.
+- Redirects are not followed: a 3xx response is returned to the caller as-is. If your app registers its own primary `HttpMessageHandler` for these clients after `AddACASessions*()`, keep `AllowAutoRedirect = false` on it.
+- `GetSessionAsync`, `ListSessionsAsync` and `StopSessionAsync` use management `api-version` `2025-02-02-preview` and throw `SessionsException` on a non-success status.
+- The typed execution and file APIs are not available for custom container pools.
+
+## Platform MCP server (preview)
+
+Python and Shell session pools can expose a platform-managed [MCP](https://modelcontextprotocol.io) server. This is an Azure feature; the library adds no API for it.
+
+1. Enable it on the pool (ARM `2025-10-02-preview`): `"mcpServerSettings": { "isMCPServerEnabled": true }`.
+2. Get the endpoint and the API key:
+
+   ```bash
+   POOL_URL="https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.App/sessionPools/<session-pool-name>"
+
+   az rest --method GET --url "$POOL_URL?api-version=2025-10-02-preview" \
+     --query properties.mcpServerSettings.mcpServerEndpoint -o tsv
+
+   az rest --method POST --url "$POOL_URL/fetchMCPServerCredentials?api-version=2025-10-02-preview" \
+     --query apiKey -o tsv
+   ```
+
+3. Send the key in the `x-ms-apikey` header. The key is a secret.
+
+The server offers the tools `launchShell`, `runPythonCodeInRemoteEnvironment` and `runShellCommandInRemoteEnvironment`.
+
+The example app reads `AcaMcp:Endpoint` and `AcaMcp:ApiKey`. Set them with the environment variables `AcaMcp__Endpoint` and `AcaMcp__ApiKey` or with `dotnet user-secrets`, never in appsettings.json. See the [example README](./src/Moedim.ACA.Sessions.Example/README.md).
+
+The following mirrors [`McpCodeAgent`](./src/Moedim.ACA.Sessions.Example/McpCodeAgent.cs) with the `ModelContextProtocol.Core` 2.5.0 client and Microsoft Agent Framework. It assumes an `OpenAI.Chat.ChatClient chatClient`, for example from `AzureOpenAIClient.GetChatClient`.
+
+```csharp
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+using ModelContextProtocol.Client;
+using OpenAI.Chat;
+
+var endpoint = Environment.GetEnvironmentVariable("AcaMcp__Endpoint")!;
+var apiKey = Environment.GetEnvironmentVariable("AcaMcp__ApiKey")!;
+
+// Do not follow redirects: the default handler would replay x-ms-apikey to the redirect target.
+var httpClient = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false });
+
+await using var transport = new HttpClientTransport(
+    new HttpClientTransportOptions
+    {
+        Endpoint = new Uri(endpoint), // must be https: the key travels in a header
+        TransportMode = HttpTransportMode.StreamableHttp,
+        AdditionalHeaders = new Dictionary<string, string> { ["x-ms-apikey"] = apiKey }
+    },
+    httpClient,
+    loggerFactory: null,
+    ownsHttpClient: true);
+
+await using var mcp = await McpClient.CreateAsync(transport);
+var tools = await mcp.ListToolsAsync();
+
+AIAgent agent = chatClient.AsAIAgent(
+    instructions: "Call launchShell once and reuse its environmentId for every later call.",
+    name: "McpCodeExecutionAgent",
+    tools: [.. tools.Cast<AITool>()]);
+
+Console.WriteLine(await agent.RunAsync("Use Python to compute the first 10 Fibonacci numbers."));
+```
+
+**MCP or the library plugin?**
+
+- **MCP server:** API key authentication without Entra, and tools managed by the platform. Anyone holding the key can use the pool.
+- **Library plugin** (`ICodeInterpreterPluginFactory`): Microsoft Entra and RBAC, session ids bound by your application, and typed .NET APIs.
 
 ## Configuration
 
@@ -298,6 +461,8 @@ catch (SessionsException ex)
 - Retries apply only to GET and other safe methods. Execute, upload and delete are never retried.
 - Resilience timeouts surface as Polly `TimeoutRejectedException`, not `TaskCanceledException`.
 - `SanitizeInput` also applies to `InlineBase64` code; set `SanitizeInput = false` for base64 input.
+- `ListFilesAsync` and `ListSessionsAsync` stop with `InvalidOperationException` after 1000 pages, or when the service returns a `nextLink` to another host or one already followed.
+- `WaitForExecutionAsync` requires a poll interval greater than zero (or `null` for one second).
 
 ## References
 

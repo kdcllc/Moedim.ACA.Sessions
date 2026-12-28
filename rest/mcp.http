@@ -1,0 +1,65 @@
+# Azure Container Apps session pool platform MCP server (preview), JSON-RPC 2.0 over HTTP
+# WARNING: the API key is a secret. Do not commit a real key or endpoint to source control.
+# Endpoint: ARM GET of the pool -> properties.mcpServerSettings.mcpServerEndpoint
+# Key:      ARM POST .../sessionPools/{pool}/fetchMCPServerCredentials?api-version=2025-10-02-preview -> apiKey
+@mcp_endpoint = <mcp-server-endpoint>
+@mcp_api_key = <mcp-api-key>
+@environment_id = <environment-id-from-launchShell>
+
+### Initialize
+POST {{mcp_endpoint}}
+x-ms-apikey: {{mcp_api_key}}
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+    "jsonrpc": "2.0",
+    "id": "1",
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-03-26",
+        "capabilities": {},
+        "clientInfo": { "name": "rest-client", "version": "1.0.0" }
+    }
+}
+
+### List the tools
+POST {{mcp_endpoint}}
+x-ms-apikey: {{mcp_api_key}}
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+    "jsonrpc": "2.0",
+    "id": "2",
+    "method": "tools/list"
+}
+
+### Launch an environment (returns result.structuredContent.environmentId)
+POST {{mcp_endpoint}}
+x-ms-apikey: {{mcp_api_key}}
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+    "jsonrpc": "2.0",
+    "id": "3",
+    "method": "tools/call",
+    "params": { "name": "launchShell", "arguments": {} }
+}
+
+### Run Python in the environment
+POST {{mcp_endpoint}}
+x-ms-apikey: {{mcp_api_key}}
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+    "jsonrpc": "2.0",
+    "id": "4",
+    "method": "tools/call",
+    "params": {
+        "name": "runPythonCodeInRemoteEnvironment",
+        "arguments": { "environmentId": "{{environment_id}}", "pythonCode": "print(1 + 1)" }
+    }
+}

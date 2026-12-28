@@ -1,0 +1,42 @@
+# Azure Container Apps shell session pool, data-plane API 2025-10-02-preview
+# Get a token:
+#   az account get-access-token --resource https://dynamicsessions.io --query accessToken -o tsv
+@token = <access-token>
+
+@region = eastus
+@sub_id = <subscription-id>
+@resource_group = <resource-group>
+@session_pool = <shell-session-pool-name>
+@session_id = <random-session-id>
+@version = 2025-10-02-preview
+@base = https://{{region}}.dynamicsessions.io/subscriptions/{{sub_id}}/resourceGroups/{{resource_group}}/sessionPools/{{session_pool}}
+
+### Run a Bash command with standard input
+POST {{base}}/executions?api-version={{version}}&identifier={{session_id}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "timeoutInSeconds": 100,
+    "shellCommand": "tr a-z A-Z",
+    "stdin": "hello"
+}
+
+# Sample response ("status" is the process exit code as a string):
+# {
+#   "id": "<execution-id>",
+#   "identifier": "<session-id>",
+#   "status": "0",
+#   "result": { "stdout": "HELLO", "stderr": "", "executionTimeInMilliseconds": 12 }
+# }
+
+### Run a program with arguments
+POST {{base}}/executions?api-version={{version}}&identifier={{session_id}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "timeoutInSeconds": 100,
+    "execCommandAndArgs": ["ls", "-la", "/mnt/data"],
+    "outputStreamsMaxLength": 4096
+}
