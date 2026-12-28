@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Orchestration-kit agent — spawn only from the /feature, /research or /align-docs workflow, never for ordinary work. Focused, checklist-driven implementer for Moedim.ACA.Sessions tasks. Launch with a complete context package (task definition, requirements, files to read, constraints). Executes exactly one task or one fix cycle per invocation.
-model: claude-sonnet-5-6
+model: claude-sonnet-5-5
 effort: medium
 ---
 
