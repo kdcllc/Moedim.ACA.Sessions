@@ -1,6 +1,7 @@
 name: "Publish CI/CD"
 
-# Controls when the workflow will run
+# Runs on manual dispatch or when a PR into dev/master is closed.
+# Only merged PRs (or manual runs) build and publish; see the `if:` on the build job.
 on:
   workflow_dispatch:
   pull_request:
@@ -10,37 +11,41 @@ on:
     types:
       - closed
 
-# environment vars
+# Default to least privilege; jobs opt in to what they need.
+permissions:
+  contents: read
+
 env:
   configuration: Release
   solution: Moedim.ACA.Sessions.slnx
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # This workflow contains a single job called "build"
+  # Builds, tests and packs. Runs repository code, so it gets NO id-token permission.
   build:
-    # The type of runner that the job will run on
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       Version: ${{ steps.gitversion.outputs.semVer }}
       CommitsSinceVersionSource: ${{ steps.gitversion.outputs.CommitsSinceVersionSource }}
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # to fetch all history for all tags and branches
+          fetch-depth: 0 # GitVersion needs full history
 
-      - uses: actions/setup-dotnet@v3
+      - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "9.0.x"
+          dotnet-version: |
+            9.0.x
+            10.0.x
 
       # https://github.com/GitTools/actions/blob/main/docs/examples/github/gitversion/setup.md#usage-examples
       - name: Install GitVersion
         uses: gittools/actions/gitversion/setup@v3.2.1
         with:
-         versionSpec: '6.4.x'
+          versionSpec: '6.4.x'
 
       # https://github.com/GitTools/actions/blob/main/docs/examples/github/gitversion/execute/usage-examples.md
       - name: Use GitVersion
@@ -53,7 +58,6 @@ jobs:
           echo "NuGetVersionV2: ${{ steps.gitversion.outputs.semVer }}"
           echo "VersionSourceSha: ${{ steps.gitversion.outputs.versionSourceSha }}"
           echo "CommitsSinceVersionSource: ${{ steps.gitversion.outputs.commitsSinceVersionSource }}"
-          echo "CommitDate: ${{ steps.gitversion.outputs.preReleaseTagWithDash }}"
 
       - name: Clear Nuget Feeds
         run: dotnet nuget locals --clear all
@@ -62,25 +66,56 @@ jobs:
         run: dotnet restore ${{ env.solution }} -v quiet
 
       - name: Build
-        run:
-          dotnet build ${{ env.solution }} --configuration ${{ env.configuration }} -p:Version=${{ steps.gitversion.outputs.semVer }}
+        run: dotnet build ${{ env.solution }} --configuration ${{ env.configuration }} --no-restore -p:Version=${{ steps.gitversion.outputs.semVer }}
+
       - name: Test
-        run: dotnet test --no-build --verbosity normal
+        run: dotnet test ${{ env.solution }} --configuration ${{ env.configuration }} --no-build --verbosity normal
 
       - name: Package
-        run:
-          dotnet pack --no-build --configuration ${{ env.configuration }} --no-restore -p:Version=${{ steps.gitversion.outputs.semVer }} -o packages
+        run: dotnet pack ${{ env.solution }} --configuration ${{ env.configuration }} --no-build --no-restore -p:Version=${{ steps.gitversion.outputs.semVer }} -o packages
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: packages/*.nupkg
+          if-no-files-found: error
+          retention-days: 7
+
+  # Pushes the packed artifacts. The ONLY job that can mint an OIDC token, and it runs no repository code.
+  publish:
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment: nuget # must match the environment in the nuget.org Trusted Publishing policy
+    permissions:
+      id-token: write # OIDC token for NuGet.org Trusted Publishing
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: packages
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # Exchange the GitHub OIDC token for a short-lived (~1h) NuGet API key.
+      # https://learn.microsoft.com/nuget/nuget-org/trusted-publishing
+      - name: NuGet login (OIDC)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }} # nuget.org profile name (not email)
 
       - name: Publish Nuget Packages
-        run: dotnet nuget push packages/*.nupkg --api-key ${{ secrets.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate -n
+        run: dotnet nuget push packages/*.nupkg --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate -n
 
   tag:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
-      actions: read
-    needs: [build]
+    needs: [build, publish]
     steps:
       - name: Display GitVersion outputs
         run: |
@@ -88,11 +123,9 @@ jobs:
           echo "CommitsSinceVersionSource: ${{ needs.build.outputs.CommitsSinceVersionSource }}"
 
       - name: Create Tag and Release
-        id: create_release
-        uses: actions/create-release@v1.1.1
         if: needs.build.outputs.CommitsSinceVersionSource > 0 # only create a release if there has been a commit
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # this token is provided by actions not need to create
-        with:
-          tag_name: ${{ needs.build.outputs.Version }}
-          release_name: Release ${{ needs.build.outputs.Version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.Version }}
+          TARGET_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+        run: gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "Release $VERSION" --generate-notes
