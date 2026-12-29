@@ -207,6 +207,11 @@ public static class ACASessionsServiceCollectionExtensions
                 {
                     settings.ValidateIdentifiers = validateIdentifiers;
                 }
+
+                if (TimeSpan.TryParse(section["MaxExecutionTimeout"], System.Globalization.CultureInfo.InvariantCulture, out var maxExecutionTimeout))
+                {
+                    settings.MaxExecutionTimeout = maxExecutionTimeout;
+                }
             });
 
         return services;
@@ -214,14 +219,21 @@ public static class ACASessionsServiceCollectionExtensions
 
     // Redirects are not followed: a followed 307 replays the body and caller headers to whatever host it names,
     // and drops the token and identifier even on the same host. The 3xx response goes back to the caller.
-    // The resilience pipeline owns the timeouts: an execution may run for up to 220 seconds,
-    // which is longer than both the HttpClient and the standard handler defaults.
+    // The resilience pipeline owns the timeouts: an execution may run longer than the standard handler
+    // defaults, so execution requests stamp their own timeout (see ExecutionTimeouts).
     private static void AddResilientTimeouts(IHttpClientBuilder builder)
         => builder.AddStandardResilienceHandler(options =>
         {
             options.Retry.DisableForUnsafeHttpMethods();
             options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(240);
             options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(300);
+
+            // An execution request carries its own timeout T: attempt T + 30 s, total max(attempt + 60 s, 300 s).
+            // Other requests keep the static values. The cap is enforced before sending, so no cap is applied here.
+            options.AttemptTimeout.TimeoutGenerator = args => new ValueTask<TimeSpan>(
+                ExecutionTimeouts.Attempt(args.Context) ?? options.AttemptTimeout.Timeout);
+            options.TotalRequestTimeout.TimeoutGenerator = args => new ValueTask<TimeSpan>(
+                ExecutionTimeouts.Total(args.Context) ?? options.TotalRequestTimeout.Timeout);
             options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(480);
         });
 

@@ -12,7 +12,7 @@ This is a sample console application demonstrating how to use the Moedim.ACA.Ses
 
 ## Getting Started
 
-Requires the .NET 10 SDK.
+Requires the .NET 11 SDK (the example targets `net11.0`).
 
 1. Clone the repository and navigate to the example app directory:
 

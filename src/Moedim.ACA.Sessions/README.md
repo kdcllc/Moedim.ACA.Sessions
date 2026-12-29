@@ -15,7 +15,7 @@ Moedim.ACA.Sessions is a .NET library designed to simplify secure code execution
 
 ## Requirements
 
-- .NET 10 (`net10.0`). .NET 8 and .NET 9 support was dropped (end of support 2026-11-10).
+- .NET 10 (`net10.0`) or .NET 11 (`net11.0`). .NET 8 and .NET 9 support was dropped (end of support 2026-11-10).
 - The **Azure ContainerApps Session Executor** role (`0fb8eba5-a2bb-4abe-b1c1-49dfad359bb0`) on the session pool.
 
 ## Installation
@@ -42,6 +42,10 @@ dotnet add package Moedim.ACA.Sessions
   }
 }
 ```
+
+**Breaking in 1.2.0:** endpoints must be `https`. Plain `http` is accepted only for loopback (`localhost`, `127.0.0.1`, `[::1]`); anything else throws `ArgumentException`.
+
+`MaxExecutionTimeout` (default `"01:00:00"`, under `ACASessions:SessionsHttpClient`) is the longest execution timeout a request may ask for. Execution requests wait `TimeoutInSeconds` + 30 s per attempt.
 
 ## Usage Example
 

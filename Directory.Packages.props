@@ -10,23 +10,28 @@
     <ItemGroup>
         <PackageVersion Include="Azure.Identity" Version="1.21.0" />
         <PackageVersion Include="Bet.Extensions.Testing" Version="4.0.1" />
-        <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
-        <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" />
-        <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
-        <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
-        <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.16" />
-
+        <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+        <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+        <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" Condition="'$(TargetFramework)' == 'net11.0'" />
+        <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <PackageVersion Include="Microsoft.Extensions.Configuration" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+        <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <PackageVersion Include="Microsoft.Extensions.Options" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
     </ItemGroup>
 
     <ItemGroup>
 		<PackageVersion Include="Bet.Extensions.Templating.Console" Version="2.0.1" />
-		<PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
-		<PackageVersion Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.22.1" />
+		<PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+		<PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+		<PackageVersion Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.23.0" />
 	</ItemGroup>
 
     <ItemGroup>
         <PackageVersion Include="Microsoft.Agents.AI.OpenAI" Version="1.29.0" />
-        <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
+        <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
         <PackageVersion Include="Azure.AI.OpenAI" Version="2.1.0" />
         <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
     </ItemGroup>
@@ -35,7 +40,8 @@
         <!-- GHSA-5crp-9r3c-p9vr (via Serilog.Sinks.AzureAnalytics) -->
         <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
         <!-- GHSA-rxg9-xrhp-64gj (via System.Windows.Extensions) -->
-        <PackageVersion Include="System.Drawing.Common" Version="10.0.16" />
+        <PackageVersion Include="System.Drawing.Common" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <PackageVersion Include="System.Drawing.Common" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
     </ItemGroup>
 
     <ItemGroup>

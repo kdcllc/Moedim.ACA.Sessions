@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moedim.ACA.Sessions - Azure Container Apps sessions for .NET</title>
+<meta name="description" content="A C# library for Azure Container Apps dynamic sessions: secure, isolated code execution for AI agents and applications. Supports .NET 10 and .NET 11.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Moedim.ACA.Sessions - Azure Container Apps sessions for .NET">
+<meta property="og:description" content="Secure, isolated code execution for AI agents and applications with Azure Container Apps dynamic sessions. Supports .NET 10 and .NET 11.">
+<meta property="og:image" content="https://kdcllc.github.io/Moedim.ACA.Sessions/assets/icon.png">
+<meta property="og:url" content="https://kdcllc.github.io/Moedim.ACA.Sessions/">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/icon.png" alt="Moedim.ACA.Sessions logo"><span>Moedim.ACA.Sessions</span></a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#new">New in 1.2</a></li>
+        <li><a href="#support">Support</a></li>
+        <li><a href="#security">Security</a></li>
+        <li><a href="#install">Install</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Moedim.ACA.Sessions</h1>
+      <p class="lead">A C# library for Azure Container Apps dynamic sessions: secure, isolated code execution for AI agents and applications.</p>
+      <div class="btns">
+        <a class="btn primary" href="#install">Get started</a>
+        <a class="btn" href="https://github.com/kdcllc/Moedim.ACA.Sessions">GitHub</a>
+        <a class="btn" href="https://www.nuget.org/packages/Moedim.ACA.Sessions">NuGet</a>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Features</h2>
+      <div class="grid">
+        <article class="card"><h3>Code interpreter</h3><p>Execute Python in isolated, sandboxed environments, install popular packages such as NumPy, pandas and matplotlib, and keep session state across executions.</p></article>
+        <article class="card"><h3>Shell sessions</h3><p>Run Bash command lines or a program with arguments in Shell session pools (preview) through <code>IShellInterpreter</code>, with optional standard input.</p></article>
+        <article class="card"><h3>Custom containers</h3><p>Forward HTTP requests to your own container in a custom container pool and manage the session lifecycle with <code>ICustomContainerSessionClient</code>.</p></article>
+        <article class="card"><h3>Microsoft Agent Framework tools</h3><p>Give an AI agent <code>ExecuteCode</code> and <code>ListFiles</code> tools bound to one session, from the <code>Moedim.ACA.Sessions.Agents</code> package (preview).</p></article>
+        <article class="card"><h3>Async execution and files</h3><p>Start asynchronous executions and wait for them with <code>WaitForExecutionAsync</code>. Upload, list, download and delete files, including in subdirectories.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="new">
+    <div class="wrap">
+      <h2>New in 1.2</h2>
+      <ul class="list">
+        <li><strong>.NET 11 support.</strong> Both packages target <code>net10.0;net11.0</code>. .NET 8 and .NET 9 support was dropped.</li>
+        <li><strong>Per-request timeouts.</strong> <code>ACASessions:SessionsHttpClient:MaxExecutionTimeout</code> is the longest execution timeout a request may ask for. It defaults to 60 minutes. Code-interpreter executions stay capped at 220 seconds (platform limit).</li>
+        <li><strong>The Agents package (preview).</strong> <code>Moedim.ACA.Sessions.Agents</code> provides Microsoft Agent Framework tools and is published as a prerelease.</li>
+      </ul>
+      <p class="note"><strong>Breaking in 1.2.0: endpoints must be https.</strong> <code>SessionsHttpClientOptions.Endpoint</code> and <code>CustomContainerSessionOptions.Endpoint</code> must use <code>https</code>. Plain <code>http</code> is accepted only for loopback (<code>localhost</code>, <code>127.0.0.1</code>, <code>[::1]</code>).</p>
+    </div>
+  </section>
+
+  <section id="support">
+    <div class="wrap">
+      <h2>Support matrix</h2>
+      <p>Target frameworks and support dates (<a href="https://dotnet.microsoft.com/platform/support/policy/dotnet-core">.NET support policy</a>):</p>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>TFM</th><th>Release type</th><th>End of support</th></tr></thead>
+        <tbody>
+          <tr><td><code>net10.0</code></td><td>LTS</td><td>2028-11-14</td></tr>
+          <tr><td><code>net11.0</code></td><td>STS</td><td>2028-11-14</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Dependency versions per TFM:</p>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Package</th><th><code>net10.0</code></th><th><code>net11.0</code></th></tr></thead>
+        <tbody>
+          <tr><td>Microsoft.Extensions.* (DependencyInjection, Http, Options, Configuration, Hosting)</td><td>10.0.16</td><td>11.0.1</td></tr>
+          <tr><td>Microsoft.Extensions.Http.Resilience</td><td>10.11.1</td><td>11.1.0</td></tr>
+          <tr><td>Microsoft.Agents.AI.OpenAI (Agents package)</td><td>1.29.0</td><td>1.29.0</td></tr>
+          <tr><td>Microsoft.Extensions.AI.OpenAI (Agents package)</td><td>11.1.0</td><td>11.1.0</td></tr>
+          <tr><td>Azure.Identity</td><td>1.21.0</td><td>1.21.0</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>ACA data-plane API <code>2025-10-02-preview</code>. Pool types: <code>PythonLTS</code>, <code>NodeLTS</code> (preview), <code>Shell</code> (preview), <code>CustomContainer</code>.</p>
+    </div>
+  </section>
+
+  <section id="security">
+    <div class="wrap">
+      <h2>Security model</h2>
+      <ul class="list">
+        <li><strong>The host owns session ids.</strong> Never let an LLM or an end user choose one. Create a random id with <code>SessionIdentifier.NewId()</code> per user or conversation and keep the mapping on the server.</li>
+        <li><strong>Session Executor role only.</strong> Assign only the <strong>Azure ContainerApps Session Executor</strong> role, scoped to the session pool.</li>
+        <li><strong>Agent tools are bound to one session.</strong> The plugin exposes only <code>ExecuteCode</code> and <code>ListFiles</code>, and neither takes a session id.</li>
+        <li><strong>No download-to-host.</strong> No tool reads or writes files on the machine running your application, so model output cannot choose host paths.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p>Requires .NET 10 or .NET 11 and an Azure Container Apps session pool.</p>
+      <pre><code>dotnet add package Moedim.ACA.Sessions</code></pre>
+      <p>To use the AI agent tools (Microsoft Agent Framework), install the <a href="https://www.nuget.org/packages/Moedim.ACA.Sessions.Agents">Agents package</a>. It is a preview release, so <code>--prerelease</code> is required:</p>
+      <pre><code>dotnet add package Moedim.ACA.Sessions.Agents --prerelease</code></pre>
+      <p>Then register the services and see the <a href="https://github.com/kdcllc/Moedim.ACA.Sessions">repository README</a> for configuration and examples. Background: <a href="https://learn.microsoft.com/en-us/azure/container-apps/sessions-code-interpreter">Serverless code interpreter sessions in Azure Container Apps</a>.</p>
+      <pre><code>builder.Services.AddACASessions();</code></pre>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <p>Moedim.ACA.Sessions is released under the MIT license.</p>
+    <ul>
+      <li><a href="https://github.com/kdcllc/Moedim.ACA.Sessions">Repository</a></li>
+      <li><a href="https://github.com/kdcllc/Moedim.ACA.Sessions/blob/master/LICENSE">License</a></li>
+      <li><a href="https://www.nuget.org/packages/Moedim.ACA.Sessions">NuGet</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

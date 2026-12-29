@@ -76,7 +76,10 @@ public class CodeInterpreterPlugin
     }
 
     // Maps service and resilience failures to a short JSON result the model can read.
-    // A cancellation requested by the caller is never swallowed.
+    // Policy: failures that originate from the sessions client or response parsing are mapped to a
+    // generic result (no exception text, URLs or tokens). A cancellation requested by the caller is
+    // never swallowed. ObjectDisposedException, OutOfMemoryException, argument exceptions from host
+    // misuse and any other unmapped exception propagate to the host.
     private static string? ToolError(Exception exception, CancellationToken cancellationToken)
     {
         var (error, message) = exception switch
@@ -90,6 +93,7 @@ public class CodeInterpreterPlugin
             BrokenCircuitException => ("CircuitOpen", "The sessions service is temporarily unavailable."),
             AuthenticationFailedException => ("AuthenticationFailed", "A token for the sessions service could not be acquired."),
             JsonException => ("InvalidResponse", "The sessions service returned an unreadable response."),
+            (InvalidOperationException and not ObjectDisposedException) or NotSupportedException => ("InvalidOperation", "The sessions service returned a response the client could not process."),
             HttpRequestException e => (nameof(HttpRequestException), $"The request to the sessions service failed ({e.HttpRequestError})."),
             OperationCanceledException when !cancellationToken.IsCancellationRequested => ("Canceled", "The request to the sessions service was canceled."),
             _ => ((string?)null, (string?)null)

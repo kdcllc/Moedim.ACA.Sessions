@@ -59,6 +59,8 @@ public sealed class CodeInterpreter(
             Content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json")
         };
 
+        request.Headers[ExecutionTimeouts.HeaderName] = req.TimeoutInSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         if (!string.IsNullOrEmpty(req.OperationId))
         {
             request.Headers["operation-id"] = req.OperationId;

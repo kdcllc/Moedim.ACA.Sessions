@@ -7,9 +7,22 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <Description>Microsoft Agent Framework AI Agent that enables Azure Container Apps dynamic
-      sessions provides fast and scalable access to a code interpreter.</Description>
+    <IsPackable>true</IsPackable>
+    <PackageId>Moedim.ACA.Sessions.Agents</PackageId>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>azure;container-apps;dynamic-sessions;code-interpreter;agents;ai;preview</PackageTags>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <!-- Always a prerelease: stable versions get a -preview suffix; versions with a label are kept. -->
+    <PackageVersion Condition="'$(Version)' != '' AND !$(Version.Contains('-'))">$(Version)-preview</PackageVersion>
+    <Description>Preview. Microsoft Agent Framework tools (ExecuteCode, ListFiles) that give AI agents a code interpreter
+      backed by Azure Container Apps dynamic sessions.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Replace the repo-root README that Directory.Build.props packs with the package readme. -->
+    <None Remove="../../README.md" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />

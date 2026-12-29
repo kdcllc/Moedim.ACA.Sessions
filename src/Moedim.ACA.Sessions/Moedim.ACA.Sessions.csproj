@@ -8,6 +8,10 @@
 
   <PropertyGroup>
       <IsPackable>true</IsPackable>
+      <!-- Local-pack default; CI overrides Version via GitVersion. Must be >= baseline for ApiCompat CP0003. -->
+      <VersionPrefix>1.1.0</VersionPrefix>
+      <EnablePackageValidation>true</EnablePackageValidation>
+      <PackageValidationBaselineVersion>1.1.0-preview.16</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup>

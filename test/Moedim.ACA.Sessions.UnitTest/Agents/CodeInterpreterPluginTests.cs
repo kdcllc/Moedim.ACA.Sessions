@@ -169,12 +169,68 @@ public class CodeInterpreterPluginTests
     }
 
     [Fact]
-    public async Task ExecuteCode_OnUnexpectedFailure_Throws()
+    public async Task ExecuteCode_OnInvalidOperation_ReturnsJsonError()
     {
         _interpreter.Setup(i => i.ExecuteAsync(It.IsAny<CodeExecutionRequest>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("bug"));
+            .ThrowsAsync(new InvalidOperationException("https://secret.example/next"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        var output = await Tool(CreatePlugin(SessionId), "ExecuteCode")
+            .InvokeAsync(new AIFunctionArguments { ["code"] = "1" });
+
+        AssertJsonError(output, "InvalidOperation");
+        Assert.DoesNotContain("secret.example", output!.ToString()!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ListFiles_OnInvalidOperation_ReturnsJsonError()
+    {
+        _interpreter.Setup(i => i.ListFilesAsync(It.IsAny<FileListRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("https://secret.example/next"));
+
+        var output = await Tool(CreatePlugin(SessionId), "ListFiles")
+            .InvokeAsync(new AIFunctionArguments());
+
+        AssertJsonError(output, "InvalidOperation");
+        Assert.DoesNotContain("secret.example", output!.ToString()!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ToolError_DoesNotLeakMessageDetails()
+    {
+        const string Secret = "eyJhbGciOiJSUzI1NiJ9.token-abc123";
+        _interpreter.Setup(i => i.ExecuteAsync(It.IsAny<CodeExecutionRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException($"Bad link https://secret.example/next?identifier=x Bearer {Secret}"));
+
+        var output = await Tool(CreatePlugin(SessionId), "ExecuteCode")
+            .InvokeAsync(new AIFunctionArguments { ["code"] = "1" });
+
+        var text = output!.ToString()!;
+        AssertJsonError(output, "InvalidOperation");
+        Assert.DoesNotContain("secret.example", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Bearer", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ToolError_NotSupportedException_ReturnsInvalidOperation()
+    {
+        _interpreter.Setup(i => i.ExecuteAsync(It.IsAny<CodeExecutionRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NotSupportedException("secret detail"));
+
+        var output = await Tool(CreatePlugin(SessionId), "ExecuteCode")
+            .InvokeAsync(new AIFunctionArguments { ["code"] = "1" });
+
+        AssertJsonError(output, "InvalidOperation");
+        Assert.DoesNotContain("secret detail", output!.ToString()!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteCode_OnUnmappedFatal_Throws()
+    {
+        _interpreter.Setup(i => i.ExecuteAsync(It.IsAny<CodeExecutionRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ObjectDisposedException("interpreter"));
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(
             async () => await Tool(CreatePlugin(SessionId), "ExecuteCode")
                 .InvokeAsync(new AIFunctionArguments { ["code"] = "1" }));
     }
