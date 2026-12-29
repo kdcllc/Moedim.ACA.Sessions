@@ -20,6 +20,7 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
     private readonly Uri _baseEndpoint;
     private readonly IAzureTokenProvider? _authTokenProvider;
     private readonly string _apiVersion;
+    private readonly TimeSpan _maxExecutionTimeout;
     private readonly string _userAgent;
 
     /// <summary>
@@ -58,6 +59,7 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
 
         _scopes = options.Value.Scopes;
         _validateIdentifiers = options.Value.ValidateIdentifiers;
+        _maxExecutionTimeout = options.Value.MaxExecutionTimeout;
         _authTokenProvider = azureTokenProvider;
         _logger = logger;
         _userAgent = $"Moedim.ACA.Sessions/{typeof(SessionsHttpClient).Assembly.GetName().Version?.ToString() ?? "1.0.0"} (Language=dotnet)";
@@ -73,7 +75,9 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
             SessionIdentifier.Validate(request.SessionId, nameof(request));
         }
 
-        ValidateHeaders(request.Headers);
+        var executionTimeout = ReadExecutionTimeout(request);
+
+        ValidateHeaders(request.Headers.Where(h => !string.Equals(h.Key, ExecutionTimeouts.HeaderName, StringComparison.OrdinalIgnoreCase)).ToDictionary(h => h.Key, h => h.Value));
 
         var uri = BuildUri(request);
 
@@ -83,6 +87,11 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
         };
 
         await AddHeadersAsync(message, request, cancellationToken).ConfigureAwait(false);
+
+        if (executionTimeout is { } timeout)
+        {
+            ExecutionTimeouts.Stamp(message, timeout, cancellationToken);
+        }
 
         // Only the path is logged or reported: the query carries the session identifier.
         var path = uri.AbsolutePath;
@@ -150,6 +159,28 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
         }
     }
 
+    // The interpreters pass the execution timeout in an internal header; it is checked against the cap and never sent.
+    private TimeSpan? ReadExecutionTimeout(SessionsRequest request)
+    {
+        if (!request.Headers.TryGetValue(ExecutionTimeouts.HeaderName, out var raw))
+        {
+            return null;
+        }
+
+        if (!int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seconds))
+        {
+            throw new ArgumentException("The execution timeout is not a valid number of seconds.", nameof(request));
+        }
+
+        var timeout = TimeSpan.FromSeconds(seconds);
+        if (timeout > _maxExecutionTimeout)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), seconds, $"The execution timeout cannot exceed {_maxExecutionTimeout.TotalSeconds:0} seconds (MaxExecutionTimeout).");
+        }
+
+        return timeout;
+    }
+
     private Uri BuildUri(SessionsRequest request)
     {
         Uri target;
@@ -191,6 +222,11 @@ public sealed class SessionsHttpClient : ISessionsHttpClient
         // Caller-supplied values go through header validation.
         foreach (var (name, value) in request.Headers)
         {
+            if (string.Equals(name, ExecutionTimeouts.HeaderName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             message.Headers.Add(name, value);
         }
 

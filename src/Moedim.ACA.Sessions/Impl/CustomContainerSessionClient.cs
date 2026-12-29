@@ -41,6 +41,8 @@ public sealed class CustomContainerSessionClient : ICustomContainerSessionClient
             throw new ArgumentException("An absolute Endpoint must be provided.", nameof(options));
         }
 
+        EndpointGuard.ThrowIfInsecure(endpoint, nameof(options));
+
         if (string.IsNullOrWhiteSpace(options.Value.ManagementApiVersion))
         {
             throw new ArgumentException("ManagementApiVersion cannot be null or empty.", nameof(options));

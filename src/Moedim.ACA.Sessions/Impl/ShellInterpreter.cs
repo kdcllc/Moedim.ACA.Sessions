@@ -43,6 +43,7 @@ public sealed class ShellInterpreter(ISessionsHttpClient httpClient) : IShellInt
             SessionId = request.SessionId,
             Content = content
         };
+        message.Headers[ExecutionTimeouts.HeaderName] = request.TimeoutInSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         if (!string.IsNullOrEmpty(request.OperationId))
         {

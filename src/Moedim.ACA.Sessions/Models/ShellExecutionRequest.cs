@@ -27,8 +27,8 @@ public sealed class ShellExecutionRequest
     public string? Stdin { get; set; }
 
     /// <summary>
-    /// Gets or sets the timeout in seconds, at least 1. No maximum is enforced by the client, but the
-    /// HTTP client registered by <c>AddSessionsHttpClient</c> stops waiting after 240 seconds.
+    /// Gets or sets the timeout in seconds, at least 1 and at most <c>SessionsHttpClientOptions.MaxExecutionTimeout</c>
+    /// (60 minutes by default). The HTTP client registered by <c>AddSessionsHttpClient</c> waits for this timeout plus 30 seconds.
     /// </summary>
     public int TimeoutInSeconds { get; set; } = 100;
 

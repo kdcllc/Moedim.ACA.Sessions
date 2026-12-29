@@ -1,5 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 
+using Moedim.ACA.Sessions.Impl;
+
 namespace Moedim.ACA.Sessions.Options;
 
 /// <summary>
@@ -8,17 +10,28 @@ namespace Moedim.ACA.Sessions.Options;
 /// <remarks>Registered as singleton.</remarks>
 public sealed class SessionsHttpClientOptions
 {
+    private TimeSpan _maxExecutionTimeout = TimeSpan.FromMinutes(60);
+
     /// <summary>
     /// The endpoint for the Python execution service.
     /// When setting this property the value is normalized into a base endpoint:
     /// - Removes "/python/execute" when present.
     /// - Ensures a trailing slash.
     /// Reading this property returns the normalized base endpoint.
+    /// An absolute endpoint must use https; http is accepted only for loopback addresses.
     /// </summary>
     public Uri? Endpoint
     {
         get;
-        set => field = value is null ? null : GetBaseEndpoint(value);
+        set
+        {
+            if (value is not null)
+            {
+                EndpointGuard.ThrowIfInsecure(value, nameof(value));
+            }
+
+            field = value is null ? null : GetBaseEndpoint(value);
+        }
     }
 
     /// <summary>
@@ -36,6 +49,20 @@ public sealed class SessionsHttpClientOptions
     /// Whether session identifiers are validated with <see cref="SessionIdentifier"/> before a request is sent.
     /// </summary>
     public bool ValidateIdentifiers { get; set; } = true;
+
+    /// <summary>
+    /// The longest execution timeout a request may ask for. A request whose <c>TimeoutInSeconds</c> is above it is rejected
+    /// before sending. Must be greater than zero. Defaults to 60 minutes.
+    /// </summary>
+    public TimeSpan MaxExecutionTimeout
+    {
+        get => _maxExecutionTimeout;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+            _maxExecutionTimeout = value;
+        }
+    }
 
     /// <summary>
     /// Get the base endpoint for the Python execution service.

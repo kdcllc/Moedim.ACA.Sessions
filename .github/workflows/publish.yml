@@ -47,7 +47,9 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       # https://github.com/GitTools/actions/blob/main/docs/examples/github/gitversion/setup.md#usage-examples
       - name: Install GitVersion
@@ -133,7 +135,9 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       # Exchange the GitHub OIDC token for a short-lived (~1h) NuGet API key.
       # https://learn.microsoft.com/nuget/nuget-org/trusted-publishing

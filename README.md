@@ -4,6 +4,8 @@
 [![NuGet](https://img.shields.io/nuget/v/Moedim.ACA.Sessions.svg)](https://www.nuget.org/packages?q=Moedim.ACA.Sessions)
 ![Nuget](https://img.shields.io/nuget/dt/Moedim.ACA.Sessions)
 
+Documentation site: <https://kdcllc.github.io/Moedim.ACA.Sessions/>
+
 ![Stand With Israel](./img/IStandWithIsrael.png)
 
 > This is a Hebrew word that translates "feast" or "appointed time."
@@ -38,10 +40,54 @@ If you like or are using this project to learn or start your solution, please gi
     dotnet add package Moedim.ACA.Sessions
 ```
 
+To use the AI agent tools (Microsoft Agent Framework), install the Agents package. It is always a prerelease: a stable version number gets a `-preview` suffix (for example `1.2.0` becomes `1.2.0-preview`), a version that already has a prerelease label is kept as is, so `--prerelease` is required:
+
+```bash
+    dotnet add package Moedim.ACA.Sessions.Agents --prerelease
+```
+
 ## Requirements
 
-- .NET 10 (`net10.0`). .NET 8 and .NET 9 support was dropped; both reach end of support on 2026-11-10.
+- .NET 10 (`net10.0`) or .NET 11 (`net11.0`). .NET 8 and .NET 9 support was dropped; both reach end of support on 2026-11-10.
 - An Azure Container Apps session pool (Python code interpreter) and its pool management endpoint.
+
+> **Breaking in 1.2.0: endpoints must be https.** `SessionsHttpClientOptions.Endpoint` and `CustomContainerSessionOptions.Endpoint` must use `https`. Plain `http` is accepted only for loopback (`localhost`, `127.0.0.1`, `[::1]`). Any other `http` endpoint throws `ArgumentException`, including during configuration binding.
+
+## Support matrix
+
+Target frameworks and support dates ([.NET support policy](https://dotnet.microsoft.com/platform/support/policy/dotnet-core)):
+
+| TFM | Release type | End of support |
+| --- | --- | --- |
+| `net10.0` | LTS | 2028-11-14 |
+| `net11.0` | STS | 2028-11-14 |
+
+Dependency versions per TFM (from `Directory.Packages.props`):
+
+| Package | `net10.0` | `net11.0` |
+| --- | --- | --- |
+| Microsoft.Extensions.* (DependencyInjection, Http, Options, Configuration; Hosting in the Example) | 10.0.16 | 11.0.1 |
+| Microsoft.Extensions.Http.Resilience | 10.11.1 | 11.1.0 |
+| Microsoft.Agents.AI.OpenAI (Agents package) | 1.29.0 | 1.29.0 |
+| Microsoft.Extensions.AI.OpenAI (Agents package) | 11.1.0 | 11.1.0 |
+| Azure.Identity | 1.21.0 | 1.21.0 |
+
+On `net10.0`, the Agents package pulls Microsoft.Extensions 11.x abstractions transitively through the Microsoft.Extensions.AI 11.x line (Microsoft.Agents.AI). The core package stays on 10.0.x for `net10.0`.
+
+Build and service requirements:
+
+| Item | Value |
+| --- | --- |
+| .NET SDK | `global.json` `11.0.100`, `rollForward` `latestFeature`, `allowPrerelease` false (CI installs 10.0.x and 11.0.x) |
+| ACA data-plane API | `2025-10-02-preview` |
+| Pool types | `PythonLTS`, `NodeLTS` (preview), `Shell` (preview), `CustomContainer` |
+
+Packages:
+
+| Package | Targets | Status |
+| --- | --- | --- |
+| `Moedim.ACA.Sessions` | `net10.0;net11.0` | Stable (from `master`, 1.2.0) |
+| `Moedim.ACA.Sessions.Agents` | `net10.0;net11.0` | Preview (always a prerelease; `-preview` on stable versions) |
 
 ## Projects
 
@@ -92,7 +138,7 @@ Console.WriteLine(listing.StdOut);
 - Set exactly one of `ShellCommand` and `ExecCommandAndArgs`.
 - A non-zero exit code does not throw. Check `ExitCode` or `Succeeded` (`ExitCode == 0`).
 - The file APIs of `ICodeInterpreter` (upload, list, download, delete) work the same with shell pools.
-- The client stops waiting for an attempt after 240 seconds, so a `TimeoutInSeconds` above about 230 is not supported by this client yet. Server examples use 600.
+- Shell `TimeoutInSeconds` may be as high as `MaxExecutionTimeout` (default 60 minutes). A larger value throws `ArgumentOutOfRangeException` before the request is sent. See [Configuration](#configuration).
 
 ## Custom container session pools
 
@@ -239,6 +285,16 @@ appsettings.json
 
 Omit `ManagedIdentityClientId` unless you use a user-assigned managed identity.
 `ValidateIdentifiers` requires session ids to match `^[A-Za-z0-9_-]{4,128}$`.
+
+### Timeouts
+
+- `ACASessions:SessionsHttpClient:MaxExecutionTimeout` is the longest execution timeout a request may ask for. It defaults to 60 minutes, uses `TimeSpan` format (for example `"01:00:00"`) and must be greater than zero. A shell `TimeoutInSeconds` above it throws `ArgumentOutOfRangeException` before sending. Code-interpreter executions stay capped at 220 seconds (platform limit).
+- Per-request timeouts: an execution request (code or shell) waits `TimeoutInSeconds` + 30 s per attempt, and at most the larger of attempt + 60 s and 300 s in total. Requests without an execution timeout keep 240 s per attempt and 300 s in total.
+- Caller cancellation is honored.
+
+```json
+{ "ACASessions": { "SessionsHttpClient": { "MaxExecutionTimeout": "01:00:00" } } }
+```
 
 ## 🔐 Authentication
 
@@ -452,6 +508,7 @@ catch (SessionsException ex)
   var tools = plugin.AsAITools();
   ```
 
+- **Tool errors.** If the client throws `InvalidOperationException` or `NotSupportedException`, the agent tool returns the error `{"error":"InvalidOperation","message":<generic>}` to the model. Cancellation and fatal exceptions such as `ObjectDisposedException` still propagate.
 - **No host file system tools.** No tool reads or writes files on the machine running your application, so model output cannot choose host paths. CVE-2026-25592 in Semantic Kernel's `SessionsPythonPlugin` is the motivating example.
 
 ## Limits
@@ -469,7 +526,7 @@ catch (SessionsException ex)
 This repository uses GitHub Flow with only `master` and short-lived feature branches.
 
 1. Branch from `master` as `feat/<name>` or `fix/<name>`.
-2. Open a PR into `master`. `PR CI` builds and tests it on .NET 10.
+2. Open a PR into `master`. `PR CI` builds and tests it on .NET 10 and .NET 11.
 3. Merging the PR publishes a **stable** NuGet release and a GitHub release. GitVersion picks the version: the patch number goes up by default, and `+semver: minor` or `+semver: major` in a commit message bumps further.
 4. To try a package before merging, run the **Publish CI/CD** workflow manually on your `feat/*` or `fix/*` branch. It publishes a prerelease such as `1.1.1-fix-http-endpoints.42`, without a tag. Manual runs on other branches are skipped.
 

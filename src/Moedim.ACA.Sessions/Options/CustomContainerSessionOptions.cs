@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Moedim.ACA.Sessions.Impl;
 
 namespace Moedim.ACA.Sessions.Options;
 
@@ -9,11 +10,20 @@ public sealed class CustomContainerSessionOptions
 {
     /// <summary>
     /// Gets or sets the pool management endpoint. A trailing slash is added.
+    /// An absolute endpoint must use https; http is accepted only for loopback addresses.
     /// </summary>
     public Uri? Endpoint
     {
         get;
-        set => field = value is null ? null : WithTrailingSlash(value);
+        set
+        {
+            if (value is not null)
+            {
+                EndpointGuard.ThrowIfInsecure(value, nameof(value));
+            }
+
+            field = value is null ? null : WithTrailingSlash(value);
+        }
     }
 
     /// <summary>
